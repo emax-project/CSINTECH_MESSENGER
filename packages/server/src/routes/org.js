@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { authMiddleware } from '../auth.js';
 import { assertAdmin, isAdminUser } from '../lib/admin.js';
+import { pruneHiddenDepartments as pruneHidden } from '../lib/orgVisibility.js';
 import * as onlineUsers from '../onlineUsers.js';
 import { getPartnerOrgSource, isPartnerOrgEnabled } from '../lib/partnerMssql.js';
 import { getHrTitleMap, resolveHrTitle } from '../lib/partnerHrTitles.js';
@@ -14,24 +15,6 @@ function normalizeName(v) {
   return typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX) : '';
 }
 
-/**
- * 숨긴 부서는 하위 부서까지 통째로 조직도/선택용 트리에서 제거한다(제자리 변형).
- * 각 node는 { hidden, children } 모양이어야 한다 — 살아남는 node에서는 hidden 필드를 지운다.
- * 부서 관리 화면(OrgManageSection)은 이 트리가 아니라 /org/departments 플랫 목록을 쓰므로
- * 숨긴 부서도 계속 보이며 영향받지 않는다.
- */
-function pruneHidden(nodes) {
-  for (let i = nodes.length - 1; i >= 0; i -= 1) {
-    const node = nodes[i];
-    if (node.hidden) {
-      nodes.splice(i, 1);
-      continue;
-    }
-    delete node.hidden;
-    if (node.children) pruneHidden(node.children);
-  }
-  return nodes;
-}
 
 export const orgRouter = Router();
 orgRouter.use(authMiddleware);
