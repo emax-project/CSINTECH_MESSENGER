@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
-import { getSocketUrl, navigateToLogin, type Message, type Room } from '../../../api';
+import { getSocketUrl, navigateToLogin, type Message, type OrgCompany, type OrgUser, type Room } from '../../../api';
+import { patchUserInList, patchUserInOrgTree, pickStatusPatch } from '../../../utils/orgTree';
 import { useMainSocketStore } from '../../../store';
 import { playNotificationSound } from '../../../utils/notificationSound';
 import { isNotificationPopupEnabled } from '../../../utils/notificationPopup';
@@ -253,8 +254,18 @@ export function useMainSocket({
     s.on('connect', () => {
       s.emit('get_online_list');
     });
-    s.on('user_status_changed', () => {
-      queryClient.invalidateQueries({ queryKey: ['org'] });
+    // 누군가 상태 메시지·내선 등을 바꿀 때마다 조직도 전체를 다시 받으면, 접속자 수만큼
+    // 조직도 요청이 서버로 몰린다(1,000명이면 한 번에 1,000건). 서버가 바뀐 값을 실어 보내므로
+    // 갖고 있는 캐시에서 그 사람만 고친다. 부서 이동처럼 구조가 바뀐 경우에만 다시 받는다.
+    s.on('user_status_changed', (payload?: Record<string, unknown>) => {
+      const userId = payload?.userId != null ? String(payload.userId) : '';
+      const patch = pickStatusPatch(payload);
+      if (!userId || !patch || payload?.departmentId !== undefined) {
+        queryClient.invalidateQueries({ queryKey: ['org'] });
+        return;
+      }
+      queryClient.setQueriesData<OrgCompany[]>({ queryKey: ['org', 'tree'] }, (old) => patchUserInOrgTree(old, userId, patch));
+      queryClient.setQueriesData<OrgUser[]>({ queryKey: ['org', 'department-users'] }, (old) => patchUserInList(old, userId, patch));
     });
     s.on('member_left', () => {
       queryClient.refetchQueries({ queryKey: ['rooms'] });
