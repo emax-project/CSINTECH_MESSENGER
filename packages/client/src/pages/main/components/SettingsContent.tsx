@@ -543,7 +543,7 @@ function SettingsContent({
                   type="button"
                   onClick={() => void handleSetStatus(opt.id)}
                   style={{
-                    display: 'flex', alignItems: 'center', gap: 10,
+                    display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 8,
                     padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
                     background: isSelected ? (isDark ? 'rgba(23,23,23,0.12)' : accent.custom ? accent.theme.activeBg : 'rgba(23,23,23,0.06)') : 'transparent',
                     width: '100%', textAlign: 'left' as const,
@@ -556,8 +556,10 @@ function SettingsContent({
                   }}>
                     {isSelected && <span style={{ width: 8, height: 8, borderRadius: '50%', background: accent.custom ? accent.theme.accent : '#0f172a', display: 'block' }} />}
                   </span>
-                  {opt.id ? renderStatusIcon(opt.id, 18) : <span style={{ width: 18, height: 18, display: 'block' }} />}
-                  <span style={{ fontSize: 13, color: isDark ? '#cbd5e1' : '#334155', fontWeight: isSelected ? 700 : 500 }}>{opt.label}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {opt.id && renderStatusIcon(opt.id, 16)}
+                    <span style={{ fontSize: 13, color: isDark ? '#cbd5e1' : '#334155', fontWeight: isSelected ? 700 : 500 }}>{opt.label}</span>
+                  </span>
                 </button>
               );
             })}

@@ -3,6 +3,7 @@ import SettingsContent, { type SettingsPanelProps } from './SettingsContent';
 import AdminSection from './AdminSection';
 import ToastProvider from '../../../components/ui/ToastProvider';
 import UserAvatar from '../../../components/UserAvatar';
+import { MAC_TOP_INSET } from '../../../utils/electronChrome';
 
 const personal = [
   ['account', '계정', '프로필과 연락처'], ['security', '보안', '비밀번호와 2차 인증'],
@@ -25,6 +26,9 @@ const paths: Record<string, string> = {
  integrations: 'M10 14l4-4 M8 16l-2 2a4 4 0 0 1-6-6l4-4 M16 8l2-2a4 4 0 0 1 6 6l-4 4',
  register: 'M16 21v-2a6 6 0 0 0-12 0v2 M14 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M20 8v6 M17 11h6',
  org: 'M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4 M5 16v-4h14v4',
+ logout: 'M10 3H4v18h6 M10 12h12 M18 8l4 4-4 4',
+ quit: 'M12 2v10 M6 5a9 9 0 1 0 12 0',
+ gear: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z M16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0',
  users: 'M16 21v-2a6 6 0 0 0-12 0v2 M14 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M18 4a4 4 0 0 1 0 8 M19 15a5 5 0 0 1 3 4v2',
 };
 function Icon({name}: {name: string}) { return <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] || paths.display}/></svg>; }
@@ -40,32 +44,55 @@ function SettingsPanel(props: SettingsPanelProps) {
  setSection(key); setWorkspace(scope);};
  useEffect(() => window.electronAPI?.onPreferencesNavigate?.(({scope,section: key}) => {setWorkspace(scope);setSection(key);}), []);
  useEffect(() => {if(workspace === 'admin' && !props.user?.isAdmin) setWorkspace('personal');}, [workspace,props.user?.isAdmin]);
- useEffect(() => {if (workspace && !dialog.current?.open) dialog.current?.showModal();}, [workspace]);
+ useEffect(() => {
+   if (!workspace || !dialog.current || dialog.current.open) return;
+   if (props.standalone) dialog.current.show();
+   else dialog.current.showModal();
+ }, [workspace, props.standalone]);
+ const titleBarInset = props.standalone && window.electronAPI ? (window.electronAPI.platform === 'darwin' ? MAC_TOP_INSET : 38) : 0;
  const dark = props.isDark;
  const ink = dark ? '#f1f5f9' : '#20242c';
  const muted = dark ? '#a5b1c2' : '#777e89';
  const surface = dark ? '#202a39' : '#fff';
  return <div className="flex h-full min-h-0 flex-col" style={{color: ink, background: surface}}>
    {!props.standalone && <>
-   <header className="px-6 py-5 text-lg font-semibold border-b border-slate-200/60">더보기</header>
-   <div className="overflow-auto flex-1 p-6">
-    <button onClick={() => open('personal', 'account')} className="w-full flex items-center gap-4 text-left rounded-2xl p-5" style={{background: dark ? '#2b3748' : '#f5f6f8'}}>
-      <UserAvatar userId={props.user?.id || ''} name={props.user?.name || ''} avatarUrlPath={props.user?.avatarUrl} style={{width:56,height:56,borderRadius:16}}/>
-      <span className="min-w-0 flex-1"><strong className="block text-xl truncate">{props.user?.name || '내 프로필'}</strong><span className="block mt-1 text-sm truncate" style={{color: muted}}>{props.user?.email}</span></span><span style={{color: muted}}>›</span>
-    </button>
-    <div className="grid grid-cols-3 gap-x-3 gap-y-7 py-9">
-      {personal.filter(item => !['security','about'].includes(item[0])).map(([key,title]) => <button key={key} onClick={() => open('personal',key)} className="flex flex-col items-center gap-3 rounded-xl py-3 hover:bg-slate-400/10 focus-visible:outline-blue-500"><Icon name={key}/><span className="text-sm" style={{color: muted}}>{key === 'account' ? '환경설정' : title}</span></button>)}
-      <button onClick={() => open('personal','security')} className="flex flex-col items-center gap-3 rounded-xl py-3 hover:bg-slate-400/10"><Icon name="security"/><span className="text-sm" style={{color: muted}}>보안</span></button>
+   <div className="more-home overflow-auto flex-1" data-dark={dark}>
+    <header className="more-heading">
+      <h2>더보기</h2>
+    </header>
+    <div className="more-body">
+      <button onClick={() => open('personal', 'account')} className="more-profile">
+        <UserAvatar userId={props.user?.id || ''} name={props.user?.name || ''} avatarUrlPath={props.user?.avatarUrl} style={{width:60,height:60,borderRadius:21,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,fontSize:22,fontWeight:700,background:dark ? '#334768' : '#e7eeff',color:dark ? '#c0d0ff' : '#3b63cb'}}/>
+        <span className="more-profile-text"><strong>{props.user?.name || '내 프로필'}</strong><span>{props.user?.email}</span></span>
+        <span className="more-role">{props.user?.isAdmin ? '관리자' : '내 계정'}<span aria-hidden="true"> ›</span></span>
+      </button>
+      {props.user?.isAdmin && <button onClick={() => open('admin','company')} className="more-admin">
+        <span className="more-icon" data-icon="company"><Icon name="company"/></span>
+        <span><strong>관리자 설정</strong><small>회사 · 연동 · 보안 · 조직 관리</small></span><span className="more-chevron" aria-hidden="true">›</span>
+      </button>}
+      <section className="more-menu-section" aria-label="설정 바로가기">
+        <h3>나에게 맞게 설정하기</h3>
+        <div className="more-menu-grid">
+          {['account','notifications','display','chat','files','security'].map(key => {
+            const item = personal.find(item => item[0] === key)!;
+            return <button key={key} onClick={() => open('personal',key)} className="more-menu-item">
+              <span className="more-icon" data-icon={key}><Icon name={key}/></span>
+              <span>{key === 'account' ? '프로필' : item[1]}</span>
+            </button>;
+          })}
+        </div>
+      </section>
     </div>
-    {props.user?.isAdmin && <button onClick={() => open('admin','company')} className="w-full text-left flex items-center gap-4 rounded-xl border border-slate-300/50 p-5 hover:bg-slate-400/10"><Icon name="company"/><span className="flex-1"><strong className="block text-sm">관리자 설정</strong><span className="block mt-1 text-xs" style={{color: muted}}>회사 · 업무 연동 · 정책 · 조직과 사용자</span></span><span>›</span></button>}
-    <div className="mt-8 border-t border-slate-300/40 pt-4 flex flex-col gap-2">
-     <button onClick={() => open('personal','about')} className="flex items-center gap-3 py-3 text-sm"><Icon name="about"/>앱 정보<span className="ml-auto" style={{color: muted}}>ver. {props.appVersion || '웹'}</span><span>›</span></button>
-     <button onClick={props.onLogout} className="text-left py-3 text-sm" style={{color: muted}}>로그아웃</button>
-     {props.onQuit && <button onClick={props.onQuit} className="text-left py-3 text-sm" style={{color: muted}}>앱 종료</button>}
-    </div>
+    <footer className="more-footer">
+      <button onClick={() => open('personal','about')} className="more-info"><Icon name="about"/><span>앱 정보</span><span className="more-version">ver. {props.appVersion || '웹'}</span></button>
+      <div className="more-session-actions">
+        <button onClick={props.onLogout} className="more-session-button more-logout"><Icon name="logout"/><span>로그아웃</span></button>
+        {props.onQuit && <button onClick={props.onQuit} className="more-session-button"><Icon name="quit"/><span>앱 종료</span></button>}
+      </div>
+    </footer>
    </div>
    </>}
-   {workspace && <dialog ref={dialog} onCancel={() => props.standalone ? window.close() : setWorkspace(null)} onClose={() => {if(!props.standalone) setWorkspace(null);}} className="settings-workspace p-0 border-0 rounded-2xl shadow-2xl backdrop:bg-black/30" style={{width:props.standalone ? '100vw' : 'min(1040px, calc(100vw - 32px))',height:props.standalone ? '100dvh' : 'min(800px, calc(100dvh - 32px))',maxWidth:'none',maxHeight:'none',background:surface,color:ink}} aria-labelledby="settings-window-title">
+   {workspace && <dialog ref={dialog} onCancel={() => props.standalone ? window.close() : setWorkspace(null)} onClose={() => {if(!props.standalone) setWorkspace(null);}} className="settings-workspace p-0 border-0 rounded-2xl shadow-2xl backdrop:bg-black/30" style={{width:props.standalone ? '100vw' : 'min(1040px, calc(100vw - 32px))',height:props.standalone ? `calc(100dvh - ${titleBarInset}px)` : 'min(800px, calc(100dvh - 32px))',...(props.standalone ? {position:'fixed',top:titleBarInset,left:0,margin:0,borderRadius:0} as React.CSSProperties : {}),maxWidth:'none',maxHeight:'none',background:surface,color:ink}} aria-labelledby="settings-window-title">
      <div className="h-full flex flex-col">
       <header className="flex items-center border-b border-slate-300/40 px-6 py-4" style={props.standalone ? {WebkitAppRegion: 'drag'} as React.CSSProperties : undefined}><h2 id="settings-window-title" className="m-0 text-lg font-semibold">{workspace === 'admin' ? '관리자 설정' : '환경설정'}</h2><button autoFocus onClick={() => props.standalone ? window.close() : setWorkspace(null)} aria-label="설정 창 닫기" style={{WebkitAppRegion: 'no-drag'} as React.CSSProperties} className="ml-auto rounded-lg px-3 py-1 text-xl hover:bg-slate-400/10">×</button></header>
       <div className="flex flex-1 min-h-0 flex-col sm:flex-row">

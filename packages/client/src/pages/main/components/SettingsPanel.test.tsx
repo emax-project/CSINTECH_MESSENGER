@@ -7,7 +7,7 @@ import type {SettingsPanelProps} from './SettingsContent';
 vi.mock('./SettingsContent', () => ({default: ({section}: {section: string}) => <div>personal:{section}</div>}));
 vi.mock('./AdminSection', () => ({default: ({category}: {category: string}) => <div>admin:{category}</div>}));
 vi.mock('../../../components/UserAvatar', () => ({default: () => <span>avatar</span>}));
-beforeAll(() => {HTMLDialogElement.prototype.showModal = function(){this.setAttribute('open','');};});
+beforeAll(() => {HTMLDialogElement.prototype.show = function(){this.setAttribute('open','');}; HTMLDialogElement.prototype.showModal = function(){this.setAttribute('open','');};});
 afterEach(() => {cleanup(); delete window.electronAPI;});
 const props = {user:{id:'me',name:'사용자',email:'sample@example.com',isAdmin:true},isDark:false,appVersion:'1.4.5'} as SettingsPanelProps;
 describe('settings workspace', () => {
@@ -23,10 +23,18 @@ describe('settings workspace', () => {
   fireEvent.click(screen.getByRole('button',{name:'설정 창 닫기'}));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
  });
+ it('reserves the Windows title bar above the standalone settings window', () => {
+  window.electronAPI = {platform:'win32'} as unknown as typeof window.electronAPI;
+  const show = vi.spyOn(HTMLDialogElement.prototype, 'show').mockImplementation(function(this: HTMLDialogElement){this.setAttribute('open','');});
+  render(<SettingsPanel {...props} standalone/>);
+  expect(show).toHaveBeenCalledOnce();
+  expect(screen.getByRole('dialog')).toHaveStyle({top:'38px', height:'calc(100dvh - 38px)'});
+  show.mockRestore();
+ });
  it('hides administrator entry for ordinary accounts', () => {
   render(<SettingsPanel {...props} user={{id:'me',isAdmin:false}}/>);
   expect(screen.queryByRole('button',{name:/관리자 설정/})).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button',{name:'환경설정'}));
+  fireEvent.click(screen.getByRole('button',{name:'프로필'}));
   expect(screen.getByText('personal:account')).toBeVisible();
  });
  it('requests the native singleton window when Electron supports it', () => {
