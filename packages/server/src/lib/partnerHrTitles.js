@@ -24,7 +24,11 @@ export function resolveHrTitle(raw, map) {
   return v;
 }
 
-/** 직급(rank) → 직책(duty) → 직위(position) */
+/**
+ * 직급(rank) → 직책(duty) → 직위(position)
+ * @param {{rankCode?: string | null, dutyCode?: string | null, positionCode?: string | null}} [codes]
+ * @param {Map<string, string>} [map]
+ */
 export function pickEmployeeJobTitle({ rankCode, dutyCode, positionCode } = {}, map) {
   for (const code of [rankCode, dutyCode, positionCode]) {
     const name = resolveHrTitle(code, map);

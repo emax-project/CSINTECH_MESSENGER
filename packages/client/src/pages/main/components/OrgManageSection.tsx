@@ -1,3 +1,4 @@
+import PartnerSyncSection from './PartnerSyncSection';
 import { memo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { orgApi, type CompanyItem, type DepartmentItem, type JobTitleItem } from '../../../api';
@@ -96,6 +97,7 @@ function friendlyError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   const map: Record<string, string> = {
     DEPARTMENT_EXISTS: '같은 상위 부서 아래에 같은 이름이 이미 있습니다.',
+    INVALID_DEPARTMENT_SORT_ORDER: '부서 순번은 0부터 2147483647까지의 정수로 입력해 주세요.',
     DEPARTMENT_NOT_FOUND: '부서를 찾을 수 없습니다.',
     MOVE_TARGET_NOT_FOUND: '옮길 부서를 찾을 수 없습니다.',
     PARENT_NOT_FOUND: '상위 부서를 찾을 수 없습니다.',
@@ -112,6 +114,8 @@ function friendlyError(err: unknown): string {
 function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: Props) {
   const accent = useAccentStyles(isDark);
   const queryClient = useQueryClient();
+  const [departmentOrders, setDepartmentOrders] = useState<Record<string, string>>({});
+  const [savingOrder, setSavingOrder] = useState<string | null>(null);
   const [newDept, setNewDept] = useState('');
   const [newParentId, setNewParentId] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -244,10 +248,29 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
     });
   };
 
-  const reorderDept = (dept: DepartmentItem, direction: 'up' | 'down') => {
-    run(() => orgApi.reorderDepartment(dept.id, direction), (r) => {
-      if (!r.moved) setNotice(`'${dept.name}'는 이미 ${direction === 'up' ? '맨 위' : '맨 아래'}입니다.`);
-    });
+  const saveDepartmentOrder = async (dept: DepartmentItem) => {
+    const value = departmentOrders[dept.id] ?? String(dept.sortOrder);
+    if (!/^\d+$/.test(value) || Number(value) > 2147483647) {
+      setError('부서 순번은 0부터 2147483647까지의 정수로 입력해 주세요.');
+      return;
+    }
+    setSavingOrder(dept.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await orgApi.setDepartmentOrder(dept.id, Number(value));
+      setDepartmentOrders((prev) => {
+        const next = { ...prev };
+        delete next[dept.id];
+        return next;
+      });
+      refresh();
+      setNotice(`'${dept.name}' 부서 순번을 ${Number(value)}(으)로 저장했습니다.`);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setSavingOrder(null);
+    }
   };
 
   // 삭제 대신 숨기기: 데이터(소속 인원 등)는 그대로 두고 조직도·수신자 선택 화면 등에서만
@@ -374,7 +397,7 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
   const line = isDark ? 'bg-slate-600' : 'bg-slate-300';
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
   const text = isDark ? 'text-slate-200' : 'text-slate-700';
-  const sectionBg = isDark ? 'bg-slate-700' : 'bg-slate-50';
+  const sectionBg = isDark ? 'bg-slate-800' : 'bg-white';
   const rowBg = isDark ? 'bg-slate-800' : 'bg-white';
   const inputCls = cn(
     'w-full rounded-lg border px-3 py-2.5 text-sm outline-none box-border',
@@ -406,10 +429,10 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
   const actionGroupCls = cn('inline-flex items-center', isNarrowLayout && 'gap-0.5');
 
   return (
-    <div className={cn('flex flex-col gap-4', !embedded && cn('rounded-[10px] px-3.5 py-3', sectionBg))}>
+    <div className={cn('flex flex-col gap-4', !embedded && cn('rounded-2xl border p-5 shadow-sm', border, sectionBg))}>
       <div>
         {!embedded && (
-          <h4 className={cn('m-0 text-sm font-semibold', isDark ? 'text-slate-200' : 'text-slate-800')}>
+          <h4 className={cn('m-0 text-base font-semibold tracking-tight', isDark ? 'text-slate-200' : 'text-slate-800')}>
             부서 · 직급 관리
           </h4>
         )}
@@ -417,6 +440,8 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
           하위 부서를 만들 수 있습니다. 여기서 정리한 이름이 사용자 등록의 추천 목록에 그대로 쓰입니다.
         </p>
       </div>
+
+      <PartnerSyncSection isDark={isDark} />
 
       {/* 회사 */}
       {companies.length > 0 && (
@@ -474,14 +499,23 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
       )}
 
       {/* 부서 */}
-      <div className="flex flex-col gap-2">
-        <span className={cn('text-[13px] font-semibold', text)}>부서</span>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className={cn('text-sm font-semibold', text)}>부서</span>
+            <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', isDark ? 'bg-slate-700 text-slate-300' : 'bg-slate-100 text-slate-500')}>
+              {departments.length}개
+            </span>
+          </div>
+          <span className={cn('text-[11px]', muted)}>작은 순번부터 표시 · 같은 순번은 이름순</span>
+        </div>
 
-        <div className={cn('flex gap-2', isNarrowLayout && 'flex-col')}>
+        <div className={cn('flex gap-2 rounded-xl border p-3', border, isDark ? 'bg-slate-900/50' : 'bg-slate-50/80', isNarrowLayout && 'flex-col')}>
           <input
             type="text"
             value={newDept}
-            placeholder="추가할 부서명"
+            placeholder="새 부서 이름"
+            aria-label="새 부서 이름"
             onChange={(e) => setNewDept(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') addDept();
@@ -489,6 +523,7 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
             className={inputCls}
           />
           <select
+            aria-label="새 부서의 상위 부서"
             value={newParentId}
             onChange={(e) => setNewParentId(e.target.value)}
             className={cn(inputCls, !isNarrowLayout && 'max-w-[200px]')}
@@ -501,34 +536,69 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
               </option>
             ))}
           </select>
-          <button type="button" onClick={addDept} disabled={!newDept.trim()} className={cn(btnCls, 'disabled:opacity-50')}>
-            추가
+          <button type="button" onClick={addDept} disabled={!newDept.trim()} className={cn(btnCls, 'bg-blue-600! border-blue-600! text-white! hover:bg-blue-700! disabled:opacity-40')}>
+            + 부서 추가
           </button>
         </div>
 
         {departments.length === 0 ? (
           <p className={cn('m-0 text-xs', muted)}>등록된 부서가 없습니다.</p>
         ) : (
-          <div className={cn('overflow-x-auto rounded-lg border', border)}>
-            <table className="w-full min-w-[500px] border-collapse text-[13px]">
+          <div className={cn('overflow-x-auto rounded-xl border', border)}>
+            <table className="w-full min-w-[640px] border-collapse text-[13px]">
               <thead>
-                <tr className={cn(isDark ? 'bg-slate-900' : 'bg-slate-100')}>
-                  <th className={cn('w-12 px-2 py-1.5 text-center font-semibold', muted)}>순번</th>
-                  <th className={cn('px-2 py-1.5 text-left font-semibold', muted)}>부서명</th>
-                  <th className={cn('w-16 px-2 py-1.5 text-right font-semibold', muted)}>직속</th>
-                  <th className={cn('w-20 px-2 py-1.5 text-right font-semibold', muted)}>하위 포함</th>
-                  <th className={cn('px-2 py-1.5 text-right font-semibold', muted, isNarrowLayout ? 'w-[244px]' : 'w-[180px]')}>관리</th>
+                <tr className={cn(isDark ? 'bg-slate-900' : 'bg-slate-50')}>
+                  <th className={cn('w-40 px-3 py-3 text-center font-semibold', muted)}>정렬 순번</th>
+                  <th className={cn('px-3 py-3 text-left font-semibold', muted)}>부서명</th>
+                  <th className={cn('w-16 px-3 py-3 text-right font-semibold', muted)}>직속</th>
+                  <th className={cn('w-20 px-3 py-3 text-right font-semibold', muted)}>하위 포함</th>
+                  <th className={cn('px-3 py-3 text-right font-semibold', muted, isNarrowLayout ? 'w-[244px]' : 'w-[180px]')}>관리</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleDepartments.map((d) => {
                   const expandable = hasChildren(d.id);
                   const isCollapsed = collapsed.has(d.id);
+                  const orderChanged = departmentOrders[d.id] !== undefined && departmentOrders[d.id] !== String(d.sortOrder);
                   return (
-                    <tr key={d.id} className={cn('border-t', border, rowBg)}>
-                      <td className={cn('px-2 py-1.5 text-center tabular-nums', muted)}>{d.order}</td>
+                    <tr key={d.id} className={cn('border-t transition-colors', border, orderChanged ? (isDark ? 'bg-blue-950/30' : 'bg-blue-50/50') : rowBg, isDark ? 'hover:bg-slate-700/50' : 'hover:bg-slate-50/80')}>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={0}
+                            max={2147483647}
+                            step={1}
+                            aria-label={`${d.name} 부서 순번`}
+                            value={departmentOrders[d.id] ?? String(d.sortOrder)}
+                            disabled={savingOrder !== null}
+                            onChange={(e) => setDepartmentOrders((prev) => ({ ...prev, [d.id]: e.target.value }))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && savingOrder === null) { e.preventDefault(); void saveDepartmentOrder(d); }
+                              if (e.key === 'Escape') setDepartmentOrders((prev) => {
+                                const next = { ...prev }; delete next[d.id]; return next;
+                              });
+                            }}
+                            className={cn(
+                              'h-9 w-24 min-w-0 rounded-lg border px-2 text-right text-[13px] font-medium tabular-nums outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 disabled:opacity-50',
+                              isDark ? 'bg-slate-900 text-slate-200' : 'bg-white text-slate-700',
+                              orderChanged ? 'border-blue-400' : isDark ? 'border-slate-600' : 'border-slate-200',
+                            )}
+                          />
+                          <button
+                            type="button"
+                            aria-label={`${d.name} 부서 순번 저장`}
+                            disabled={savingOrder !== null || !orderChanged}
+                            onClick={() => void saveDepartmentOrder(d)}
+                            className={cn(
+                              'inline-flex h-8 w-12 shrink-0 items-center justify-center rounded-md border-0 text-[11px] font-semibold transition-colors',
+                              orderChanged ? 'cursor-pointer bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50' : 'bg-transparent text-slate-400',
+                            )}
+                          >{savingOrder === d.id ? '저장 중' : orderChanged ? '저장' : '—'}</button>
+                        </div>
+                      </td>
                       <td className="p-0">
-                        <div className={cn('flex items-stretch', isNarrowLayout ? 'min-h-[44px]' : 'min-h-[34px]')}>
+                        <div className={cn('flex items-stretch', isNarrowLayout ? 'min-h-[44px]' : 'min-h-[48px]')}>
                           {/* 조상 세로 가이드: 그 조상이 마지막 형제가 아니면 선을 잇는다 */}
                           {ancestorsOf(d).map((a) => (
                             <span key={a.id} className="relative w-4 shrink-0" aria-hidden>
@@ -592,11 +662,11 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
                           </div>
                         </div>
                       </td>
-                      <td className={cn('px-2 py-1.5 text-right tabular-nums', muted)}>{d.userCount}</td>
-                      <td className={cn('px-2 py-1.5 text-right tabular-nums', muted)}>
+                      <td className={cn('px-3 py-3 text-right tabular-nums', muted)}>{d.userCount}</td>
+                      <td className={cn('px-3 py-3 text-right tabular-nums', muted)}>
                         {d.totalUserCount}
                       </td>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-right">
+                      <td className="whitespace-nowrap px-3 py-3 text-right">
                         {editingId === d.id ? (
                           <>
                             <button type="button" onClick={() => saveRename(d)} className={cn(linkBtn, accent.custom ? 'text-[var(--color-brand-dark)]' : 'text-blue-500')}>
@@ -608,24 +678,6 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
                           </>
                         ) : (
                           <span className={actionGroupCls}>
-                            <button
-                              type="button"
-                              title="순번 올리기"
-                              aria-label={`${d.name} 순번 올리기`}
-                              onClick={() => reorderDept(d, 'up')}
-                              className={iconBtn}
-                            >
-                              <CaretIcon up />
-                            </button>
-                            <button
-                              type="button"
-                              title="순번 내리기"
-                              aria-label={`${d.name} 순번 내리기`}
-                              onClick={() => reorderDept(d, 'down')}
-                              className={iconBtn}
-                            >
-                              <CaretIcon up={false} />
-                            </button>
                             <button
                               type="button"
                               title="이름 변경"
@@ -673,6 +725,11 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
                 })}
               </tbody>
             </table>
+            <div className={cn('flex items-center gap-2 border-t px-3 py-2.5 text-[11px]', border, muted, isDark ? 'bg-slate-900/40' : 'bg-slate-50/70')}>
+              <span className="font-medium">순번 직접 입력</span>
+              <span>예: 105, 1100, 1200</span>
+              <span className="ml-auto">Enter 저장 · Esc 취소</span>
+            </div>
           </div>
         )}
       </div>

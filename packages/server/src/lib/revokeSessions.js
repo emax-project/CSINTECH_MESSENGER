@@ -9,12 +9,16 @@ export function registerIo(io) {
   ioRef = io;
 }
 
-/** 반환: 지운 세션 수. db·io는 테스트에서 바꿔 끼울 수 있다. */
+/**
+ * 반환: 지운 세션 수. db·io는 테스트에서 바꿔 끼울 수 있다.
+ * @param {string} userId
+ * @param {{db?: {userSession: {findMany: (args: {where: {userId: string}, select: {id: true}}) => Promise<Array<{id: string}>>, deleteMany: (args: {where: {userId: string}}) => Promise<{count: number}>}}, io?: {in: (room: string) => {disconnectSockets: (close: boolean) => unknown}}}} [options]
+ */
 export async function revokeUserSessions(userId, { db, io = ioRef } = {}) {
-  if (!db) db = (await import('../db.js')).prisma;
-  const sessions = await db.userSession.findMany({ where: { userId: String(userId) }, select: { id: true } });
+  const userSessions = db ? db.userSession : (await import('../db.js')).prisma.userSession;
+  const sessions = await userSessions.findMany({ where: { userId: String(userId) }, select: { id: true } });
   if (sessions.length === 0) return 0;
-  await db.userSession.deleteMany({ where: { userId: String(userId) } });
+  await userSessions.deleteMany({ where: { userId: String(userId) } });
   for (const s of sessions) io?.in(`session:${s.id}`).disconnectSockets(true);
   return sessions.length;
 }

@@ -14,7 +14,16 @@ name: Deploy to Server (Docker)
 on:
   push:
     branches: [main]
-  workflow_dispatch:  # 수동 실행
+  workflow_dispatch:
+    inputs:
+      partner_sync_enabled:
+        description: 'Enable periodic organization sync (after preflight/manual verification)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: csintech-production-deployment
+  cancel-in-progress: false
 
 env:
   # WSL2 안의 Docker Engine(데몬)에 접속. 127.0.0.1만 바인딩하고 WSL2 localhost
@@ -41,6 +50,9 @@ jobs:
         run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Typecheck (client + server)
+        run: npm run typecheck
 
       - name: Test (client + server)
         run: npm test
@@ -70,6 +82,23 @@ jobs:
             exit 1
           }
 
+      # Run new source against the existing server environment without changing live code or data.
+      # This temporary directory is not imported by the running server.
+      - name: Read-only organization preflight
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $container = 'csintech_messenger-server-1'
+          $preflight = '/app/preflight-${{ github.sha }}'
+          docker exec $container mkdir -p $preflight
+          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare preflight directory' }
+          docker cp packages/server/src "${container}:${preflight}/src"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not copy preflight source' }
+          docker cp packages/server/scripts "${container}:${preflight}/scripts"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not copy preflight scripts' }
+          docker exec -w $preflight $container node scripts/preflight-partner-sync.js
+          if ($LASTEXITCODE -ne 0) { throw 'Organization preflight failed; live server unchanged' }
+
       - name: Docker Compose build (no cache)
         run: docker compose build --no-cache
 
@@ -97,6 +126,9 @@ jobs:
           LDAP_LOCAL_EXCEPTIONS: ${{ secrets.LDAP_LOCAL_EXCEPTIONS }}
           # 거래처 MSSQL 조직도 연동
           PARTNER_ORG_SOURCE: ${{ secrets.PARTNER_ORG_SOURCE }}
+          # First deployment is manual-only; enable explicitly after verifying actual synchronization.
+          PARTNER_SYNC_ENABLED: ${{ github.event_name == 'workflow_dispatch' && (inputs.partner_sync_enabled && 'true' || 'false') || vars.PARTNER_SYNC_ENABLED || 'false' }}
+          PARTNER_SYNC_INTERVAL_MINUTES: ${{ vars.PARTNER_SYNC_INTERVAL_MINUTES || '60' }}
           PARTNER_COMPANY_NAME: ${{ secrets.PARTNER_COMPANY_NAME }}
           PARTNER_COMPANY_EXTERNAL_CODE: ${{ secrets.PARTNER_COMPANY_EXTERNAL_CODE }}
           PARTNER_MSSQL_SERVER: ${{ secrets.PARTNER_MSSQL_SERVER }}

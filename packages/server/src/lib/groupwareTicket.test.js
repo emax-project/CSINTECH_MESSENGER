@@ -27,25 +27,30 @@ describe('safeRedirectPath', () => {
 describe('requestGroupwareTicket', () => {
   const config = { secret: 'sec', apiUrl: 'http://gw' };
   it('헤더·본문을 만들어 티켓을 돌려준다', async () => {
-    let seen;
+    /** @type {Array<{url: string, init: RequestInit}>} */
+    const requests = [];
     const fetchImpl = async (url, init) => {
-      seen = { url, init };
-      return { ok: true, json: async () => ({ ticket: 'T', expiresInMs: 30000 }) };
+      requests.push({ url: String(url), init });
+      return new Response(JSON.stringify({ ticket: 'T', expiresInMs: 30000 }));
     };
     const r = await requestGroupwareTicket('42', '/mail', { config, fetchImpl });
     assert.equal(r.ticket, 'T');
+    assert.equal(requests.length, 1);
+    const seen = requests[0];
     assert.equal(seen.url, 'http://gw/api/sso/ticket');
-    assert.equal(seen.init.headers['x-internal-secret'], 'sec');
-    assert.deepEqual(JSON.parse(seen.init.body), { commUserId: '42', redirect: '/mail' });
+    assert.equal(new Headers(seen.init.headers).get('x-internal-secret'), 'sec');
+    assert.deepEqual(JSON.parse(String(seen.init.body)), { commUserId: '42', redirect: '/mail' });
   });
   it('위험한 redirect는 null로 바꿔 보낸다', async () => {
-    let body;
-    const fetchImpl = async (_u, init) => { body = JSON.parse(init.body); return { ok: true, json: async () => ({ ticket: 'T' }) }; };
+    /** @type {Array<{redirect: string | null}>} */
+    const bodies = [];
+    const fetchImpl = async (_u, init) => { bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ticket: 'T' })); };
     await requestGroupwareTicket('1', 'https://evil.com', { config, fetchImpl });
-    assert.equal(body.redirect, null);
+    assert.equal(bodies.length, 1);
+    assert.equal(bodies[0].redirect, null);
   });
   it('HTTP 오류·설정 없음은 던진다', async () => {
-    await assert.rejects(requestGroupwareTicket('1', null, { config, fetchImpl: async () => ({ ok: false, status: 503 }) }), /HTTP_503/);
+    await assert.rejects(requestGroupwareTicket('1', null, { config, fetchImpl: async () => new Response(null, { status: 503 }) }), /HTTP_503/);
     await assert.rejects(requestGroupwareTicket('1', null, { config: null }), /NOT_CONFIGURED/);
   });
 });

@@ -15,7 +15,7 @@ const dryRun = process.argv.includes('--dry-run');
 const createMissingUsers = process.argv.includes('--create-users');
 
 try {
-  const result = await syncPartnerOrg({ dryRun, createMissingUsers });
+  const result = await syncPartnerOrg({ dryRun, createMissingUsers, trigger: 'cli' });
   console.log(JSON.stringify(result, null, 2));
   if (!result.ok) process.exitCode = 1;
 } catch (err) {

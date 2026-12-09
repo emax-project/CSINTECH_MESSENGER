@@ -92,7 +92,9 @@ internalRouter.post('/users/affiliations', async (req, res) => {
       return deptCache.get(key);
     };
 
-    const result = { ok: true, updated: 0, unchanged: 0, added: 0, removed: 0, notFound: [], unresolved: [], invalid: errors };
+    /** @type {Array<{index?: number, email?: string, reason: string}>} */
+    const invalid = [...errors];
+    const result = { ok: true, updated: 0, unchanged: 0, added: 0, removed: 0, notFound: [], unresolved: [], invalid };
 
     for (const item of users) {
       try {

@@ -61,6 +61,7 @@ export function getAll() {
  * @returns {Record<string, { desktop: boolean, mobile: boolean }>}
  */
 export function getPresenceMap() {
+  /** @type {Record<string, {desktop: boolean, mobile: boolean}>} */
   const map = {};
   for (const [userId, counts] of online) {
     map[userId] = {

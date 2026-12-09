@@ -25,7 +25,8 @@
     "partner:org:sync:users": "node scripts/sync-partner-org.js --create-users",
     "partner:org:sync:users:dry": "node scripts/sync-partner-org.js --create-users --dry-run",
     "ldap:check": "node scripts/check-ldap.js",
-    "admin:create": "node scripts/create-admin.js"
+    "admin:create": "node scripts/create-admin.js",
+    "audit:query": "node scripts/audit-query.js"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

@@ -1,3 +1,6 @@
+import { partnerSyncConfig } from '../lib/partnerSyncJob.js';
+import { readPartnerSyncHistory } from '../lib/partnerSyncRun.js';
+import { createDepartmentOrderHandler } from '../lib/departmentOrder.js';
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { authMiddleware } from '../auth.js';
@@ -318,7 +321,12 @@ orgRouter.get('/departments/:id/users', async (req, res) => {
 orgRouter.get('/partner-sync/status', async (req, res) => {
   if (!(await assertAdmin(req, res))) return;
   const source = getPartnerOrgSource();
+  let history;
+  try { history = await readPartnerSyncHistory(prisma); }
+  catch { return res.status(503).json({ error: 'PARTNER_SYNC_STATUS_UNAVAILABLE' }); }
   return res.json({
+    schedule: partnerSyncConfig(),
+    history,
     enabled: isPartnerOrgEnabled(),
     source,
     companyName: process.env.PARTNER_COMPANY_NAME || '파트너',
@@ -346,7 +354,8 @@ orgRouter.post('/partner-sync', async (req, res) => {
     const createMissingUsers = !!(req.body && req.body.createMissingUsers);
     const defaultPassword =
       typeof req.body?.defaultPassword === 'string' ? req.body.defaultPassword : undefined;
-    const result = await syncPartnerOrg({ dryRun, createMissingUsers, defaultPassword });
+    const result = await syncPartnerOrg({ dryRun, createMissingUsers, defaultPassword, trigger: 'manual' });
+    if (result.skipped) return res.status(409).json({ ...result, error: result.reason });
     if (!result.ok) return res.status(400).json(result);
     return res.json(result);
   } catch (err) {
@@ -870,45 +879,11 @@ orgRouter.put('/users/:id/order', async (req, res) => {
 });
 
 /**
- * PUT /org/departments/:id/order - 같은 상위 부서 안에서 순번을 한 칸 올리거나 내린다.
- * body: { direction: 'up' | 'down' }
+ * PUT /org/departments/:id/order - 순번을 직접 지정하거나 기존 앱의 한 칸 이동을 처리한다.
+ * body: { sortOrder: number } 또는 { direction: 'up' | 'down' }
  * 기존 행들이 전부 sortOrder=0일 수 있으므로, 이동할 때마다 형제 전체를 1..n으로 다시 매긴다.
  */
-orgRouter.put('/departments/:id/order', async (req, res) => {
-  try {
-    if (!(await assertAdmin(req, res))) return;
-
-    const direction = req.body?.direction;
-    if (direction !== 'up' && direction !== 'down') {
-      return res.status(400).json({ error: "direction must be 'up' or 'down'" });
-    }
-
-    const target = await prisma.department.findUnique({ where: { id: req.params.id } });
-    if (!target) return res.status(404).json({ error: 'DEPARTMENT_NOT_FOUND' });
-
-    const siblings = await prisma.department.findMany({
-      where: { companyId: target.companyId, parentId: target.parentId ?? null },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
-    const index = siblings.findIndex((d) => d.id === target.id);
-    const swapWith = direction === 'up' ? index - 1 : index + 1;
-    if (swapWith < 0 || swapWith >= siblings.length) {
-      return res.json({ moved: false, reason: 'ALREADY_AT_EDGE' });
-    }
-
-    const reordered = [...siblings];
-    [reordered[index], reordered[swapWith]] = [reordered[swapWith], reordered[index]];
-    await prisma.$transaction(
-      reordered.map((d, i) =>
-        prisma.department.update({ where: { id: d.id }, data: { sortOrder: i + 1 } }),
-      ),
-    );
-    return res.json({ moved: true });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Failed to reorder department' });
-  }
-});
+orgRouter.put('/departments/:id/order', createDepartmentOrderHandler(prisma, assertAdmin));
 
 /**
  * PUT /org/departments/:id/hidden - 부서 숨기기/보이기.

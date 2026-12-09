@@ -8,7 +8,7 @@ import { fetchHrTitleMap, pickEmployeeJobTitle } from './partnerHrTitles.js';
 const WORK_STATE_ACTIVE = process.env.PARTNER_WORK_STATE_ACTIVE || 'hr009100';
 
 /** @typedef {{ deptCode: string, deptName: string, upDept: string | null, level: number, businessCode: string | null }} PartnerDept */
-/** @typedef {{ masterId: string, empNo: string | null, name: string, email: string | null, phone: string | null, deptCode: string | null, positionCode: string | null, dutyCode: string | null }} PartnerEmployee */
+/** @typedef {{ masterId: string, empNo: string | null, name: string, email: string | null, phone: string | null, deptCode: string | null, positionCode: string | null, dutyCode: string | null, jobTitle?: string | null, multiDeptCodes?: string[] }} PartnerEmployee */
 
 /** IP 열리기 전 로컬 검증용 목 데이터 */
 export function getMockPartnerOrg() {
@@ -50,10 +50,9 @@ export function getMockPartnerOrg() {
  * @param {Date} [now]
  */
 export function yyyymmdd(now = new Date()) {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
+  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const part = (type) => parts.find((p) => p.type === type)?.value;
+  return `${part('year')}${part('month')}${part('day')}`;
 }
 
 async function fetchDepartmentsFromMssql(pool) {
@@ -174,43 +173,51 @@ export function multiDeptDbName(env = process.env) {
 }
 
 /**
- * 사원별 현재 겸직 부서코드 목록(ERP HRA600: emp_no, dept_cd, 적용 기간 fr_dt~to_dt).
+ * 사원별 현재 겸직 부서코드 목록(ERP HRA600·HRA120: emp_no, dept_cd, 적용 기간 fr_dt~to_dt).
  * 시작일이 지났고 종료일이 없거나 아직 지나지 않은 행만 현재 겸직으로 본다.
- * 테이블·권한이 없는 등 조회가 실패하면 겸직 없이 계속한다(동기화 전체를 막지 않는다).
- * @returns {Promise<Map<string, string[]>>} masterId → deptCode[]
+ * 원본이 불완전하면 확인된 겸직만 추가하고 기존 소속 제거는 하지 않는다.
+ * @returns {Promise<{ byMasterId: Map<string, string[]>, complete: boolean, sources: Record<string, any> }>}
  */
-async function fetchMultiDeptsFromMssql(pool, asOf = yyyymmdd()) {
-  const result = new Map();
+export async function fetchMultiDeptsFromMssql(pool, asOf = yyyymmdd()) {
+  const byMasterId = new Map();
   const db = multiDeptDbName();
-  if (!db) return result;
-  try {
-    const req = pool.request();
-    req.input('asOf', sql.VarChar(8), asOf);
-    const rs = await req.query(`
-      SELECT m.hr_employee_master_id AS masterId, h.dept_cd AS deptCode
-      FROM [${db}].dbo.HRA600 h
-      INNER JOIN HR_EMPLOYEE_MASTER m
-        ON m.emp_no COLLATE DATABASE_DEFAULT = h.emp_no COLLATE DATABASE_DEFAULT
-      WHERE h.fr_dt <= CONVERT(datetime, @asOf, 112)
-        AND (h.to_dt IS NULL OR h.to_dt >= CONVERT(datetime, @asOf, 112))
-      ORDER BY h.sq_no
-    `);
-    for (const r of rs.recordset || []) {
-      const code = r.deptCode == null ? '' : String(r.deptCode).trim();
-      if (!code) continue;
-      const key = String(r.masterId);
-      const list = result.get(key) || [];
-      if (!list.includes(code)) list.push(code);
-      result.set(key, list);
+  if (!db) return { byMasterId, complete: false, sources: { disabled: true } };
+  const sources = {};
+  let complete = true;
+  // HRA600: 법인별 겸직 / HRA120: 사원 겸직. 두 원본이 모두 정상일 때만 소속 제거를 허용한다.
+  for (const table of ['HRA600', 'HRA120']) {
+    try {
+      const req = pool.request();
+      req.input('asOf', sql.VarChar(8), asOf);
+      const rs = await req.query(`
+        SELECT m.hr_employee_master_id AS masterId, h.dept_cd AS deptCode
+        FROM [${db}].dbo.[${table}] h
+        INNER JOIN HR_EMPLOYEE_MASTER m
+          ON m.emp_no COLLATE DATABASE_DEFAULT = h.emp_no COLLATE DATABASE_DEFAULT
+        WHERE h.fr_dt <= CONVERT(datetime, @asOf, 112)
+          AND (h.to_dt IS NULL OR h.to_dt >= CONVERT(datetime, @asOf, 112))
+        ORDER BY h.sq_no
+      `);
+      sources[table] = { ok: true, rows: (rs.recordset || []).length };
+      for (const row of rs.recordset || []) {
+        const code = String(row.deptCode ?? '').trim();
+        if (!code) continue;
+        const key = String(row.masterId);
+        const list = byMasterId.get(key) || [];
+        if (!list.includes(code)) list.push(code);
+        byMasterId.set(key, list);
+      }
+    } catch {
+      complete = false;
+      sources[table] = { ok: false };
+      console.warn(`[partnerOrg] ${table} 조회 실패: 기존 겸직 소속은 보존합니다.`);
     }
-  } catch (err) {
-    console.warn('[partnerOrg] 겸직(HRA600) 조회 실패 — 겸직 없이 진행:', err?.message || err);
   }
-  return result;
+  return { byMasterId, complete, sources };
 }
 
 /**
- * @returns {Promise<{ departments: PartnerDept[], employees: PartnerEmployee[], source: string }>}
+ * @returns {Promise<{ departments: PartnerDept[], employees: PartnerEmployee[], source: string, multiDeptComplete?: boolean, multiDeptSources?: Record<string, any> }>}
  */
 export async function fetchPartnerOrg() {
   const source = getPartnerOrgSource();
@@ -233,8 +240,10 @@ export async function fetchPartnerOrg() {
     employees: employees.map((e) => ({
       ...e,
       jobTitle: pickEmployeeJobTitle(e, titleMap),
-      multiDeptCodes: multiDepts.get(e.masterId) ?? [],
+      multiDeptCodes: multiDepts.byMasterId.get(e.masterId) ?? [],
     })),
     source: 'mssql',
+    multiDeptComplete: multiDepts.complete,
+    multiDeptSources: multiDepts.sources,
   };
 }

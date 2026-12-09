@@ -92,9 +92,7 @@ export function assertLdapConfigured() {
   const cfg = getLdapConfig();
   if (!cfg.enabled) return cfg;
   if (!cfg.url || !cfg.bindDn || !cfg.bindPassword || !cfg.searchBase) {
-    const err = new Error('LDAP_NOT_CONFIGURED');
-    err.status = 503;
-    throw err;
+    throw Object.assign(new Error('LDAP_NOT_CONFIGURED'), { status: 503 });
   }
   return cfg;
 }
@@ -150,10 +148,7 @@ export function mapLdapError(err) {
 }
 
 function ldapFail(code, status = 401) {
-  const err = new Error(code);
-  err.status = status;
-  err.ldapCode = code;
-  return err;
+  return Object.assign(new Error(code), { status, ldapCode: code });
 }
 
 /**

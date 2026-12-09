@@ -245,7 +245,7 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
     setError(null);
     setNotice(null);
     if (!window.confirm(grant
-      ? `'${user.name}'에게 감사 권한을 부여합니다.\n모든 대화와 첨부 파일(삭제·만료된 원본 포함)을 조회·내보낼 수 있게 됩니다. 모든 조회는 이력에 기록됩니다.`
+      ? `'${user.name}'에게 감사 권한을 부여합니다.\n서버에 직접 접속해 감사 조회 명령을 실행할 수 있는 담당자로 지정합니다. 메신저 안에서는 조회할 수 없습니다. 모든 조회는 이력에 기록됩니다.`
       : `'${user.name}'의 감사 권한을 해제합니다.`)) {
       return;
     }

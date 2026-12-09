@@ -4,7 +4,8 @@
  * createMissingUsers=true 이면 이메일·이름이 있는 재직자를 메신저 계정으로 생성 후 매핑.
  */
 import bcrypt from 'bcryptjs';
-import { prisma } from '../db.js';
+import { prisma as rootPrisma } from '../db.js';
+import { runLockedPartnerSync } from './partnerSyncRun.js';
 import { fetchPartnerOrg } from './partnerOrg.js';
 import { isPartnerOrgEnabled, getPartnerOrgSource } from './partnerMssql.js';
 import { isHrCode } from './partnerHrTitles.js';
@@ -32,9 +33,9 @@ function partnerDefaultPassword(optsPassword) {
 }
 
 /**
- * @param {{ dryRun?: boolean, createMissingUsers?: boolean, defaultPassword?: string }} [opts]
+ * @param {{ dryRun?: boolean, createMissingUsers?: boolean, defaultPassword?: string, trigger?: string }} [opts]
  */
-export async function syncPartnerOrg(opts = {}) {
+export async function syncPartnerOrgUnlocked(opts = {}, prisma = rootPrisma, fetchOrg = fetchPartnerOrg) {
   const dryRun = !!opts.dryRun;
   const createMissingUsers = !!opts.createMissingUsers;
   if (!isPartnerOrgEnabled()) {
@@ -45,7 +46,8 @@ export async function syncPartnerOrg(opts = {}) {
     };
   }
 
-  const { departments, employees, source } = await fetchPartnerOrg();
+  const { departments, employees, source, multiDeptComplete = true, multiDeptSources = {} } = await fetchOrg();
+  if (!departments.length || !employees.length) throw new Error('PARTNER_SOURCE_EMPTY');
   const companyExt = partnerCompanyExternalCode(departments);
   const companyName = partnerCompanyName();
   const defaultPassword = partnerDefaultPassword(opts.defaultPassword);
@@ -71,6 +73,9 @@ export async function syncPartnerOrg(opts = {}) {
     employeesWithoutDept: 0,
     employeesWithMultiDept: 0,
     multiDeptUnresolved: 0,
+    primaryDeptUnresolved: 0,
+    multiDeptComplete,
+    multiDeptSources,
     affiliationsAdded: 0,
     affiliationsRemoved: 0,
   };
@@ -258,6 +263,10 @@ export async function syncPartnerOrg(opts = {}) {
     }
 
     const departmentId = e.deptCode ? deptIdByCode.get(e.deptCode) ?? null : null;
+    if (!departmentId) {
+      stats.primaryDeptUnresolved += 1;
+      continue; // 불완전한 원본으로 기존 직속 부서·겸직을 제거하지 않는다.
+    }
     const jobTitle = e.jobTitle || (isHrCode(user.jobTitle) ? null : user.jobTitle) || null;
     const data = {
       departmentId,
@@ -285,7 +294,7 @@ export async function syncPartnerOrg(opts = {}) {
     const multiCodes = e.multiDeptCodes || [];
     if (multiCodes.length) stats.employeesWithMultiDept += 1;
     const multiIds = [];
-    let multiAllResolved = true;
+    let multiAllResolved = multiDeptComplete;
     for (const code of multiCodes) {
       const id = deptIdByCode.get(code) ?? null;
       if (id) multiIds.push(id);
@@ -321,10 +330,16 @@ export async function syncPartnerOrg(opts = {}) {
         stats.affiliationsAdded += toAdd.length;
         stats.affiliationsRemoved += toRemove.length;
       } catch (err) {
-        console.warn('[syncPartnerOrg] affiliation sync skipped:', err?.message || err);
+        throw err; // 트랜잭션 전체를 취소해 부분 반영을 남기지 않는다.
       }
     }
   }
 
   return { ok: true, companyId: company.id, ...stats };
+}
+
+/** API·CLI·정기 실행이 같은 PostgreSQL 트랜잭션 잠금을 사용한다. */
+export async function syncPartnerOrg(opts = {}) {
+  if (opts.dryRun) return syncPartnerOrgUnlocked(opts, rootPrisma);
+  return runLockedPartnerSync(rootPrisma, (tx) => syncPartnerOrgUnlocked(opts, tx), opts.trigger || 'manual');
 }

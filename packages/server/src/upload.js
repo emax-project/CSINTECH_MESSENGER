@@ -54,7 +54,7 @@ function decodeName(raw) {
 }
 
 /** 감사 로그 기록. 로그 실패가 업로드 자체를 막으면 안 되므로 예외는 삼킨다. */
-export async function recordFileAudit({ userId, roomId, fileName, fileSize, allowed, reason }) {
+export async function recordFileAudit({ userId, roomId, fileName, fileSize, allowed, reason = null }) {
   try {
     await prisma.fileTransferAudit.create({
       data: {

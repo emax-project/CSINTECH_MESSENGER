@@ -25,7 +25,12 @@ export function safeRedirectPath(value) {
   return v;
 }
 
-/** 그룹웨어 티켓 발급 요청. 실패하면 Error(code)를 던진다. */
+/**
+ * 그룹웨어 티켓 발급 요청. 실패하면 Error(code)를 던진다.
+ * @param {string} commUserId
+ * @param {unknown} redirect
+ * @param {{config?: {secret: string, apiUrl: string} | null, fetchImpl?: typeof fetch}} [options]
+ */
 export async function requestGroupwareTicket(commUserId, redirect, { config, fetchImpl = fetch } = {}) {
   if (!config) throw new Error('GROUPWARE_SSO_NOT_CONFIGURED');
   const res = await fetchImpl(`${config.apiUrl}/api/sso/ticket`, {

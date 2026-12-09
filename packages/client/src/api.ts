@@ -610,6 +610,13 @@ export type UserDeleteImpact = {
 };
 
 export const orgApi = {
+  partnerSyncStatus: () => api.get('/org/partner-sync/status') as Promise<{
+    enabled: boolean; source: string;
+    schedule: { enabled: boolean; intervalMinutes: number };
+    history: Array<{ finishedAt: string; ok: boolean; usersUpdated?: number; usersUnmatched?: number; employeesWithoutEmail?: number; multiDeptComplete?: boolean }>;
+  }>,
+  syncPartnerOrg: () => api.post('/org/partner-sync', { createMissingUsers: false }) as Promise<{ ok: boolean }>,
+
   tree: () => api.get('/org/tree') as Promise<OrgCompany[]>,
   /** 관리자 전용: 숨긴 부서도 그대로 포함한 전체 트리. 숨긴 부서 소속 인원도 관리할 수 있도록
    *  사용자 관리 화면에서만 쓴다(관리자가 아니면 서버가 일반 tree()와 동일하게 숨긴 부서를 뺀다). */
@@ -639,6 +646,8 @@ export const orgApi = {
     api.put(`/org/departments/${id}`, { name }) as Promise<{ id: string; name: string }>,
   /** parentId를 null로 주면 최상위로 올린다. 자기 자신·자기 하위로는 옮길 수 없다. */
   /** 같은 상위 부서 안에서 순번을 한 칸 이동한다. */
+  setDepartmentOrder: (id: string, sortOrder: number) =>
+    api.put(`/org/departments/${id}/order`, { sortOrder }) as Promise<{ moved: boolean; sortOrder: number }>,
   reorderDepartment: (id: string, direction: 'up' | 'down') =>
     api.put(`/org/departments/${id}/order`, { direction }) as Promise<{ moved: boolean }>,
   /** 삭제 대신 숨기기/보이기. 숨기면 하위 부서까지 통째로 조직도·수신자 선택 등에서 빠진다. */
@@ -1128,66 +1137,3 @@ export function getSocketUrl(): string {
   if (base === '') return typeof window !== 'undefined' ? window.location.origin : '';
   return base;
 }
-
-
-// ───── 감사 조회 (감사 권한자 전용) ─────
-
-export type AuditStatus = 'NORMAL' | 'DELETED' | 'EXPIRED' | 'ORPHAN';
-export type AuditRow = {
-  id: string;
-  createdAt: string;
-  roomId: string;
-  roomName: string;
-  senderId: string;
-  senderName: string;
-  senderEmail: string;
-  content: string;
-  status: AuditStatus;
-  /** 삭제·만료로 화면에서 사라진 대화의 서버 보존 원본 */
-  originalContent: string | null;
-  fileName: string | null;
-  fileSize: number | null;
-  hasFile: boolean;
-};
-export type AuditQuery = { userId?: string; roomId?: string; from: string; to: string; q?: string };
-export type AuditLogEntry = {
-  id: string;
-  action: 'SEARCH' | 'EXPORT' | 'FILE_DOWNLOAD';
-  params: string;
-  resultCount: number;
-  createdAt: string;
-  userName: string;
-  userEmail: string;
-};
-
-function auditQueryString(query: AuditQuery, extra: Record<string, string | undefined> = {}): string {
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries({ ...query, ...extra })) {
-    if (v) params.set(k, v);
-  }
-  return params.toString();
-}
-
-/** 인증 헤더를 붙여 파일(blob)을 받는다. 실패하면 서버가 준 오류 코드를 메시지로 던진다. */
-async function fetchAuthBlob(path: string): Promise<{ blob: Blob; headers: Headers }> {
-  const res = await fetch(`${getBaseUrl()}${path}`, { headers: authHeaders() });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({})) as { error?: string; message?: string };
-    handleForcedLogout(path, res.status, data.error);
-    throw new Error(data.message || data.error || res.statusText);
-  }
-  return { blob: await res.blob(), headers: res.headers };
-}
-
-export const auditApi = {
-  searchUsers: (q: string) =>
-    api.get(`/audit/users?q=${encodeURIComponent(q)}`) as Promise<{ users: Array<{ id: string; name: string; email: string }> }>,
-  searchRooms: (q: string) =>
-    api.get(`/audit/rooms?q=${encodeURIComponent(q)}`) as Promise<{ rooms: Array<{ id: string; name: string; isGroup: boolean; memberNames: string[] }> }>,
-  messages: (query: AuditQuery, before?: string) =>
-    api.get(`/audit/messages?${auditQueryString(query, { before })}`) as Promise<{ rows: AuditRow[]; nextBefore: string | null }>,
-  /** 내보내기·파일 내려받기는 Authorization 헤더가 필요해 blob으로 받는다 */
-  exportCsv: (query: AuditQuery) => fetchAuthBlob(`/audit/export?${auditQueryString(query)}`),
-  downloadFile: (messageId: string) => fetchAuthBlob(`/audit/files/${encodeURIComponent(messageId)}`),
-  logs: (limit = 50) => api.get(`/audit/logs?limit=${limit}`) as Promise<{ logs: AuditLogEntry[] }>,
-};

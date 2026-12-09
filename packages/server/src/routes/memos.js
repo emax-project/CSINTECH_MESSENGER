@@ -11,7 +11,7 @@ memosRouter.use(authMiddleware);
 const senderSelect = { id: true, name: true, email: true, avatarUrl: true };
 const recipientUserSelect = { id: true, name: true, email: true };
 
-function formatMemo(memo, { recipientRow, viewerId }) {
+function formatMemo(memo, { recipientRow = null, viewerId }) {
   // recipientRow가 넘어온 경우(= 받은 쪽지함에서 조회)는 '내게 쓰기'로 본인을 수신자에
   // 포함시킨 경우에도 수신자 시점으로 봐야 한다. 그렇지 않으면 발신자 판정이 앞서서
   // 읽음 여부가 항상 null로 보여 받은 쪽지함에서 읽음 처리가 동작하지 않는다.

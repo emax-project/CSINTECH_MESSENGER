@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import { startPartnerSyncJob } from './lib/partnerSyncJob.js';
+import { syncPartnerOrg } from './lib/syncPartnerOrg.js';
+import { registerPartnerSyncNotifier } from './lib/partnerSyncRun.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -46,7 +49,6 @@ import { orgGroupsRouter } from './routes/orgGroups.js';
 import { settingsRouter } from './routes/settings.js';
 import { ssoRouter } from './routes/sso.js';
 import { internalRouter } from './routes/internal.js';
-import { auditRouter } from './routes/audit.js';
 import { getKey as getDataEncryptionKey } from './lib/dataCrypto.js';
 import { registerIo } from './lib/revokeSessions.js';
 import { prisma } from './db.js';
@@ -119,7 +121,7 @@ app.use('/api/org-groups', orgGroupsRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/sso', ssoRouter);
 app.use('/api/internal', internalRouter);
-app.use('/api/audit', auditRouter);
+app.use('/api/audit', (_req, res) => res.status(410).json({ error: 'AUDIT_SERVER_ONLY' }));
 // 기존 경로도 유지 (하위 호환)
 app.use('/auth', authRouter);
 app.use('/users', usersRouter);
@@ -139,7 +141,8 @@ app.use('/org-groups', orgGroupsRouter);
 app.use('/settings', settingsRouter);
 app.use('/sso', ssoRouter);
 app.use('/internal', internalRouter);
-app.use('/audit', auditRouter);
+// 감사 조회는 서버 CLI에서만 실행한다. 구버전 앱의 접근도 차단한다.
+app.use('/audit', (_req, res) => res.status(410).json({ error: 'AUDIT_SERVER_ONLY' }));
 // Disable public uploads to enforce auth/expiry checks via /files/download
 // app.use('/uploads', express.static(UPLOAD_DIR));
 
@@ -221,7 +224,7 @@ if (fs.existsSync(clientIndexPath)) {
   });
 }
 
-const PORT = process.env.PORT || 3001;
+const PORT = Number(process.env.PORT || 3001);
 
 // API 요청은 항상 JSON 에러 응답 (HTML "Internal Server Error" 방지)
 app.use((err, req, res, _next) => {
@@ -286,6 +289,8 @@ async function main() {
   startCleanupJob();
   startScheduledMemos(io);
   startMailWatch(io);
+  registerPartnerSyncNotifier(() => io.emit('user_status_changed', { organizationChanged: true }));
+  startPartnerSyncJob({ run: syncPartnerOrg });
   const host = process.env.HOST || '0.0.0.0';
   httpServer.listen(PORT, host, () => {
     console.log(`Server running at http://${host}:${PORT}`);

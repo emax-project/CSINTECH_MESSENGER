@@ -5,7 +5,7 @@ process.env.JWT_SECRET ||= 'test-secret';
 process.env.DATABASE_URL ||= 'postgresql://x:x@localhost:1/x';
 
 const { actorKey, loginKey } = await import('./authRateLimit.js');
-const { signToken, signPurposeToken } = await import('../auth.js');
+const { signToken, signPurposeToken, verifyToken } = await import('../auth.js');
 
 test('세션 토큰이면 사용자 단위 키', () => {
   const token = signToken({ userId: 'u1', sessionId: 's1' });
@@ -34,4 +34,11 @@ test('로그인 키는 입력 아이디(대소문자·공백 무시) 단위, 없
   assert.equal(loginKey({ body: { username: 'Kim' }, ip: '1.1.1.1' }), 'login:kim');
   assert.equal(loginKey({ body: {}, ip: '1.1.1.1' }), 'ip:1.1.1.1');
   assert.equal(loginKey({ body: { email: 123 }, ip: '1.1.1.1' }), 'ip:1.1.1.1');
+});
+
+
+test('JWT 객체 payload는 유지하고 서명된 문자열 payload는 거부한다', async () => {
+  const jwt = (await import('jsonwebtoken')).default;
+  assert.equal(verifyToken(signToken({ userId: 'u1', sessionId: 's1' })).userId, 'u1');
+  assert.equal(verifyToken(jwt.sign('plain text', process.env.JWT_SECRET)), null);
 });
