@@ -20,7 +20,6 @@ function ProfileEditModal({ isDark, onClose }: { isDark: boolean; onClose: () =>
   const authUser = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
   const [phone, setPhone] = useState(authUser?.phone ?? '');
-  const [deskPhone, setDeskPhone] = useState(authUser?.deskPhone ?? '');
   const [extension, setExtension] = useState(authUser?.extension ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +33,6 @@ function ProfileEditModal({ isDark, onClose }: { isDark: boolean; onClose: () =>
     try {
       await usersApi.updateProfile({
         phone: phone.trim() || null,
-        deskPhone: deskPhone.trim() || null,
         extension: extension.trim() || null,
       });
       const { user: u } = await authApi.me();
@@ -61,18 +59,6 @@ function ProfileEditModal({ isDark, onClose }: { isDark: boolean; onClose: () =>
             onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
             placeholder="010-1234-5678"
             maxLength={50}
-            style={{ ...inputStyle, ...accent.inputStyle }}
-          />
-        </div>
-        <div>
-          <label style={labelStyle}>자리 전화번호</label>
-          <input
-            type="text"
-            value={deskPhone}
-            onChange={(e) => { setDeskPhone(e.target.value); setError(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
-            placeholder="02-1234-5678"
-            maxLength={30}
             style={{ ...inputStyle, ...accent.inputStyle }}
           />
         </div>
@@ -201,8 +187,6 @@ export type SettingsPanelProps = {
   onStatusNoteChange?: (value: string) => void;
   extensionInput?: string;
   onExtensionChange?: (value: string) => void;
-  deskPhoneInput?: string;
-  onDeskPhoneChange?: (value: string) => void;
   onSaveStatusProfile?: () => void;
   awayMinutes?: number;
   onAwayMinutesChange?: (minutes: number) => void;
@@ -252,8 +236,6 @@ function SettingsContent({
   onStatusNoteChange,
   extensionInput = '',
   onExtensionChange,
-  deskPhoneInput = '',
-  onDeskPhoneChange,
   onSaveStatusProfile,
   awayMinutes = 10,
   onAwayMinutesChange,
@@ -581,21 +563,13 @@ function SettingsContent({
               maxLength={30}
               className={cn('rounded-lg border px-3 py-2 text-[13px] font-medium outline-none', isDark ? 'border-slate-600 bg-slate-800 text-slate-100' : accent.custom ? 'border-[rgba(var(--color-brand-dark-rgb),0.3)] bg-white text-slate-900 focus:border-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-900')}
             />
-            <label style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b' }}>자리 전화번호</label>
-            <input
-              value={deskPhoneInput}
-              onChange={(e) => onDeskPhoneChange?.(e.target.value)}
-              placeholder="자리 전화번호"
-              maxLength={30}
-              className={cn('rounded-lg border px-3 py-2 text-[13px] font-medium outline-none', isDark ? 'border-slate-600 bg-slate-800 text-slate-100' : accent.custom ? 'border-[rgba(var(--color-brand-dark-rgb),0.3)] bg-white text-slate-900 focus:border-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-900')}
-            />
             <button
               type="button"
               onClick={onSaveStatusProfile}
               className="self-start px-3 py-1.5 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[12px] font-bold cursor-pointer"
               style={accent.primaryStyle}
             >
-              메시지·내선·전화 저장
+              메시지·내선 저장
             </button>
           </div>
         </div>

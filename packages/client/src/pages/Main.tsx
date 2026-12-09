@@ -181,7 +181,6 @@ export default function Main({ preferencesWindow = false }: {preferencesWindow?:
   const [downloadPath, setDownloadPath] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState('');
   const [extensionInput, setExtensionInput] = useState('');
-  const [deskPhoneInput, setDeskPhoneInput] = useState('');
   const [notepadValue, setNotepadValue] = useState('');
   const [notepadSaveStatus, setNotepadSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const notepadTouchedRef = useRef(false);
@@ -643,7 +642,6 @@ export default function Main({ preferencesWindow = false }: {preferencesWindow?:
         setStatusInput('온라인');
         setStatusNote(me.statusNote || '');
         setExtensionInput(me.extension || '');
-        setDeskPhoneInput(me.deskPhone || '');
         statusSyncedRef.current = true;
         if (me.statusMessage !== '온라인') void handleSetStatus('온라인');
       } catch (err) {
@@ -881,7 +879,6 @@ export default function Main({ preferencesWindow = false }: {preferencesWindow?:
       await usersApi.updateProfile({
         statusNote: statusNote.trim() || null,
         extension: extensionInput.trim() || null,
-        deskPhone: deskPhoneInput.trim() || null,
       });
       queryClient.invalidateQueries({ queryKey: ['org'] });
       useToastStore.getState().show('저장되었습니다', 'success');
@@ -1448,8 +1445,6 @@ export default function Main({ preferencesWindow = false }: {preferencesWindow?:
                 onStatusNoteChange: setStatusNote,
                 extensionInput,
                 onExtensionChange: setExtensionInput,
-                deskPhoneInput,
-                onDeskPhoneChange: setDeskPhoneInput,
                 onSaveStatusProfile: () => void handleSaveStatusProfile(),
                 awayMinutes,
                 onAwayMinutesChange: setAwayMinutes,
