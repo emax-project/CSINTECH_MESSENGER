@@ -3,6 +3,7 @@ import SettingsContent, { type SettingsPanelProps } from './SettingsContent';
 import AdminSection from './AdminSection';
 import ToastProvider from '../../../components/ui/ToastProvider';
 import UserAvatar from '../../../components/UserAvatar';
+import { useAccentStyles } from '../../../hooks/useAccentStyles';
 import { MAC_TOP_INSET } from '../../../utils/electronChrome';
 
 const personal = [
@@ -51,25 +52,26 @@ function SettingsPanel(props: SettingsPanelProps) {
  }, [workspace, props.standalone]);
  const titleBarInset = props.standalone && window.electronAPI ? (window.electronAPI.platform === 'darwin' ? MAC_TOP_INSET : 38) : 0;
  const dark = props.isDark;
+ const accent = useAccentStyles(dark, props.accentTheme);
  const ink = dark ? '#f1f5f9' : '#20242c';
  const muted = dark ? '#a5b1c2' : '#777e89';
  const surface = dark ? '#202a39' : '#fff';
  return <div className="flex h-full min-h-0 flex-col" style={{color: ink, background: surface}}>
    {!props.standalone && <>
-   <div className="more-home overflow-auto flex-1" data-dark={dark}>
+   <div className="more-home overflow-auto flex-1" data-dark={dark} style={{'--more-accent': accent.theme.accent || '#000F9F'} as React.CSSProperties}>
     <header className="more-heading">
       <h2>더보기</h2>
     </header>
     <div className="more-body">
       <button onClick={() => open('personal', 'account')} className="more-profile">
-        <UserAvatar userId={props.user?.id || ''} name={props.user?.name || ''} avatarUrlPath={props.user?.avatarUrl} style={{width:60,height:60,borderRadius:21,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,fontSize:22,fontWeight:700,background:dark ? '#334768' : '#e7eeff',color:dark ? '#c0d0ff' : '#3b63cb'}}/>
+        <UserAvatar userId={props.user?.id || ''} name={props.user?.name || ''} avatarUrlPath={props.user?.avatarUrl} style={{width:60,height:60,borderRadius:21,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,fontSize:22,fontWeight:700,background:'var(--more-icon-bg)',color:'var(--more-icon-color)'}}/>
         <span className="more-profile-text"><strong>{props.user?.name || '내 프로필'}</strong><span>{props.user?.email}</span></span>
         <span className="more-role">{props.user?.isAdmin ? '관리자' : '내 계정'}<span aria-hidden="true"> ›</span></span>
       </button>
-      {props.user?.isAdmin && <button onClick={() => open('admin','company')} className="more-admin">
+      {props.user?.isAdmin && <div className="more-admin-section"><button onClick={() => open('admin','company')} className="more-admin">
         <span className="more-icon" data-icon="company"><Icon name="company"/></span>
         <span><strong>관리자 설정</strong><small>회사 · 연동 · 보안 · 조직 관리</small></span><span className="more-chevron" aria-hidden="true">›</span>
-      </button>}
+      </button></div>}
       <section className="more-menu-section" aria-label="설정 바로가기">
         <h3>나에게 맞게 설정하기</h3>
         <div className="more-menu-grid">
