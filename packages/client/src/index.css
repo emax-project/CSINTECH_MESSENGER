@@ -211,3 +211,13 @@ body.electron-pinned .electron-drag {
 }
 .board-content-html[data-dark="true"] code { background: rgba(255,255,255,0.1); }
 .board-content-html[data-dark="true"] pre { background: rgba(255,255,255,0.06); }
+
+/* Settings stays usable on small phones without a constrained desktop dialog. */
+@media (max-width: 639px) {
+  dialog.settings-workspace {
+    width: 100vw !important;
+    height: 100dvh !important;
+    margin: 0;
+    border-radius: 0;
+  }
+}

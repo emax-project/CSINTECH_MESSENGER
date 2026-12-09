@@ -120,6 +120,7 @@ type RightContentRouterProps = {
     onDeleteEvent: (eventId: string) => void | Promise<void>;
   };
   settingsProps: {
+    standalone?: boolean;
     notificationsSnoozedUntil: number;
     notificationSoundEnabled: boolean;
     notificationPopupEnabled: boolean;
@@ -323,6 +324,7 @@ function RightContentRouter({
       {activePanel === 'settings' && (
         <Suspense fallback={<PanelLoadingFallback />}>
           <SettingsPanel
+            standalone={settingsProps.standalone}
             panelWrapStyle={panelWrapStyle}
             isDark={isDark}
             isNarrowLayout={isNarrowLayout}
