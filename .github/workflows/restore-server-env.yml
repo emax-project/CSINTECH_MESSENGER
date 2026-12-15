@@ -96,7 +96,7 @@ jobs:
             $v = [Environment]::GetEnvironmentVariable($k)
             if ([string]::IsNullOrEmpty($v)) { $empty += $k; continue }
             if ($v.Contains([string][char]39) -or $v.Contains([string][char]10) -or $v.Contains([string][char]13)) { throw ($k + ' value has a newline or single quote; cannot write to .env') }
-            # 작은따옴표로 감싸 $ # 등이 compose에서 해석되지 않게 한다
+            # wrap in single quotes so compose does not interpolate $ or #
             $lines += ($k + '=' + [char]39 + $v + [char]39)
             $written += $k
           }
