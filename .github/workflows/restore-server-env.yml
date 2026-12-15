@@ -34,7 +34,7 @@ jobs:
           if (Test-Path $dockerBin) {
             Add-Content -Path $env:GITHUB_PATH -Value $dockerBin
           } else {
-            Write-Error "Docker CLI 경로를 찾을 수 없습니다: $dockerBin"
+            Write-Error "Docker CLI not found: $dockerBin"
             exit 1
           }
 
@@ -100,7 +100,7 @@ jobs:
             $lines += ($k + '=' + [char]39 + $v + [char]39)
             $written += $k
           }
-          if (-not ($written -contains 'JWT_SECRET')) { throw 'JWT_SECRET Secret이 비어 있어 중단합니다' }
+          if (-not ($written -contains 'JWT_SECRET')) { throw 'JWT_SECRET secret is empty; aborting' }
           $nl = [string][char]10
           $text = ($lines -join $nl) + $nl
           [IO.File]::WriteAllText((Join-Path $PWD '.env'), $text, (New-Object Text.UTF8Encoding($false)))
