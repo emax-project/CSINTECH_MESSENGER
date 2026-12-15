@@ -47,7 +47,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      DATABASE_URL: postgresql://message:message@db:5432/message
+      # 운영 DB(211서버)는 Secrets의 DATABASE_URL로 주입. 비어 있으면 로컬 db 컨테이너 사용.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://message:message@db:5432/message}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       # 관리자 이메일(쉼표 구분). 비어 있으면 관리자 기능이 아무에게도 열리지 않는다.
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
