@@ -1,0 +1,113 @@
+# 서버 PC의 compose 프로젝트 폴더에 .env를 복구한다 (수동 실행 전용).
+#
+# 배포 전 사전 점검(preflight)은 "현재 떠 있는 server 컨테이너"의 환경변수로 돈다.
+# 컨테이너가 Secret 없이 재생성되면(예: 서버에서 수동으로 `docker compose up`) 값이
+# 비어 사전 점검이 계속 실패하므로, GitHub Secrets 값을 .env로 써서 컨테이너를 다시 띄운다.
+# 값은 워크플로 안에서만 읽을 수 있어서 이 방식으로만 복구할 수 있다.
+#
+# .env는 .gitignore 대상이라 커밋되지 않는다. 비어 있는 값은 쓰지 않는다
+# (compose 기본값이 적용된다). 사전 점검을 건너뛰지 않는다.
+
+name: Restore server env (manual)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: csintech-production-deployment
+  cancel-in-progress: false
+
+env:
+  DOCKER_HOST: tcp://localhost:2375
+
+jobs:
+  restore:
+    runs-on: [self-hosted, server]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure Docker CLI is on PATH
+        shell: powershell
+        run: |
+          $dockerBin = "C:\docker-cli"
+          if (Test-Path $dockerBin) {
+            Add-Content -Path $env:GITHUB_PATH -Value $dockerBin
+          } else {
+            Write-Error "Docker CLI 경로를 찾을 수 없습니다: $dockerBin"
+            exit 1
+          }
+
+      - name: Write .env from Secrets
+        shell: powershell
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CADDY_DOMAIN: ${{ secrets.CADDY_DOMAIN }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          LDAP_ENABLED: ${{ secrets.LDAP_ENABLED }}
+          LDAP_URL: ${{ secrets.LDAP_URL }}
+          LDAP_BASE_DN: ${{ secrets.LDAP_BASE_DN }}
+          LDAP_SEARCH_BASE: ${{ secrets.LDAP_SEARCH_BASE }}
+          LDAP_SEARCH_FILTER: ${{ secrets.LDAP_SEARCH_FILTER }}
+          LDAP_BIND_DN: ${{ secrets.LDAP_BIND_DN }}
+          LDAP_BIND_PASSWORD: ${{ secrets.LDAP_BIND_PASSWORD }}
+          LDAP_EMAIL_DOMAIN: ${{ secrets.LDAP_EMAIL_DOMAIN }}
+          LDAP_TLS_REJECT_UNAUTHORIZED: ${{ secrets.LDAP_TLS_REJECT_UNAUTHORIZED }}
+          LDAP_LOCAL_EXCEPTIONS: ${{ secrets.LDAP_LOCAL_EXCEPTIONS }}
+          PARTNER_ORG_SOURCE: ${{ secrets.PARTNER_ORG_SOURCE }}
+          PARTNER_SYNC_ENABLED: ${{ vars.PARTNER_SYNC_ENABLED || 'false' }}
+          PARTNER_SYNC_INTERVAL_MINUTES: ${{ vars.PARTNER_SYNC_INTERVAL_MINUTES || '60' }}
+          PARTNER_COMPANY_NAME: ${{ secrets.PARTNER_COMPANY_NAME }}
+          PARTNER_COMPANY_EXTERNAL_CODE: ${{ secrets.PARTNER_COMPANY_EXTERNAL_CODE }}
+          PARTNER_MSSQL_SERVER: ${{ secrets.PARTNER_MSSQL_SERVER }}
+          PARTNER_MSSQL_PORT: ${{ secrets.PARTNER_MSSQL_PORT }}
+          PARTNER_MSSQL_DATABASE: ${{ secrets.PARTNER_MSSQL_DATABASE }}
+          PARTNER_MSSQL_USER: ${{ secrets.PARTNER_MSSQL_USER }}
+          PARTNER_MSSQL_PASSWORD: ${{ secrets.PARTNER_MSSQL_PASSWORD }}
+          PARTNER_MSSQL_ENCRYPT: ${{ secrets.PARTNER_MSSQL_ENCRYPT }}
+          PARTNER_MSSQL_TRUST_CERT: ${{ secrets.PARTNER_MSSQL_TRUST_CERT }}
+          PARTNER_DEFAULT_PASSWORD: ${{ secrets.PARTNER_DEFAULT_PASSWORD }}
+          SSO_SHARED_KEY: ${{ secrets.SSO_SHARED_KEY }}
+          INTEGRATION_SHARED_SECRET: ${{ secrets.INTEGRATION_SHARED_SECRET }}
+          MAIL_WATCH_ENABLED: ${{ secrets.MAIL_WATCH_ENABLED }}
+          MAIL_MSSQL_SERVER: ${{ secrets.MAIL_MSSQL_SERVER }}
+          MAIL_MSSQL_PORT: ${{ secrets.MAIL_MSSQL_PORT }}
+          MAIL_MSSQL_DATABASE: ${{ secrets.MAIL_MSSQL_DATABASE }}
+          MAIL_MSSQL_USER: ${{ secrets.MAIL_MSSQL_USER }}
+          MAIL_MSSQL_PASSWORD: ${{ secrets.MAIL_MSSQL_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $keys = @(
+            'JWT_SECRET','DATABASE_URL','CADDY_DOMAIN','ADMIN_EMAIL',
+            'LDAP_ENABLED','LDAP_URL','LDAP_BASE_DN','LDAP_SEARCH_BASE','LDAP_SEARCH_FILTER',
+            'LDAP_BIND_DN','LDAP_BIND_PASSWORD','LDAP_EMAIL_DOMAIN','LDAP_TLS_REJECT_UNAUTHORIZED','LDAP_LOCAL_EXCEPTIONS',
+            'PARTNER_ORG_SOURCE','PARTNER_SYNC_ENABLED','PARTNER_SYNC_INTERVAL_MINUTES',
+            'PARTNER_COMPANY_NAME','PARTNER_COMPANY_EXTERNAL_CODE',
+            'PARTNER_MSSQL_SERVER','PARTNER_MSSQL_PORT','PARTNER_MSSQL_DATABASE','PARTNER_MSSQL_USER','PARTNER_MSSQL_PASSWORD',
+            'PARTNER_MSSQL_ENCRYPT','PARTNER_MSSQL_TRUST_CERT','PARTNER_DEFAULT_PASSWORD',
+            'SSO_SHARED_KEY','INTEGRATION_SHARED_SECRET',
+            'MAIL_WATCH_ENABLED','MAIL_MSSQL_SERVER','MAIL_MSSQL_PORT','MAIL_MSSQL_DATABASE','MAIL_MSSQL_USER','MAIL_MSSQL_PASSWORD'
+          )
+          $lines = @()
+          $written = @()
+          $empty = @()
+          foreach ($k in $keys) {
+            $v = [Environment]::GetEnvironmentVariable($k)
+            if ([string]::IsNullOrEmpty($v)) { $empty += $k; continue }
+            if ($v -match "[`r`n']") { throw "$k 값에 줄바꿈 또는 작은따옴표가 있어 .env로 쓸 수 없습니다" }
+            # 작은따옴표로 감싸 $ # 등이 compose에서 해석되지 않게 한다
+            $lines += "$k='$v'"
+            $written += $k
+          }
+          if (-not ($written -contains 'JWT_SECRET')) { throw 'JWT_SECRET Secret이 비어 있어 중단합니다' }
+          [IO.File]::WriteAllText((Join-Path $PWD '.env'), (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+          Write-Host "written: $($written -join ', ')"
+          Write-Host "empty (skipped): $($empty -join ', ')"
+
+      # 낡은 db 컨테이너가 다시 켜지지 않도록 --no-deps
+      - name: Recreate server container with restored env
+        run: docker compose up -d --force-recreate --no-deps server
+
+      - name: Show status
+        run: docker compose ps
