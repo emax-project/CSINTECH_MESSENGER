@@ -21,6 +21,7 @@ function friendlyError(err: unknown): string {
     CANNOT_DELETE_SELF: '자기 자신은 삭제할 수 없습니다.',
     CANNOT_DELETE_ADMIN: '관리자 계정은 삭제할 수 없습니다.',
     USER_NOT_FOUND: '사용자를 찾을 수 없습니다.',
+    USER_NOT_IN_DEPARTMENT: '이 사용자의 부서 소속이 변경됐습니다. 목록을 새로고침해 주세요.',
     PASSWORD_TOO_SHORT: '비밀번호가 너무 짧습니다. LDAP 연동 시 12자 이상이어야 합니다.',
     PASSWORD_POLICY: '비밀번호 정책(12자, 대소문자·숫자·특수문자)을 확인해 주세요.',
     LDAP_USER_NOT_FOUND: 'LDAP에서 해당 계정을 찾을 수 없습니다.',
@@ -317,15 +318,19 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
     }
   };
 
-  const reorderUser = async (user: OrgUser, direction: 'up' | 'down') => {
+  const reorderUser = async (user: OrgUser, direction: 'up' | 'down', departmentId: string) => {
+    if (busy) return;
     setError(null);
     setNotice(null);
+    setBusy(true);
     try {
-      const r = await orgApi.reorderUser(user.id, direction);
-      queryClient.invalidateQueries({ queryKey: ['org'] });
+      const r = await orgApi.reorderUser(user.id, direction, departmentId);
+      await queryClient.invalidateQueries({ queryKey: ['org'] });
       if (!r.moved) setNotice(`'${user.name}'는 이미 부서 안에서 ${direction === 'up' ? '맨 위' : '맨 아래'}입니다.`);
     } catch (e) {
       setError(friendlyError(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -451,14 +456,14 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                 </span>
                 <span className={cn('min-w-0 flex-1 truncate text-[11px]', muted)}>{u.email}</span>
                 {!selectable(u) && <span className={cn('shrink-0 text-[11px]', muted)}>본인</span>}
-                {u.primary !== false && (
+                {(u.canReorder ?? u.primary !== false) && (
                   <>
                     <button
                       type="button"
                       title="부서 안 순번 올리기"
                       aria-label={`${u.name} 순번 올리기`}
                       disabled={busy}
-                      onClick={() => void reorderUser(u, 'up')}
+                      onClick={() => void reorderUser(u, 'up', dept.id)}
                       className={cn(
                         'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border-none bg-transparent p-0 cursor-pointer disabled:opacity-40',
                         isDark ? 'text-slate-300 hover:bg-slate-700' : accent.custom ? 'text-[var(--color-brand-dark)] hover:bg-[rgba(var(--color-brand-dark-rgb),0.1)]' : 'text-slate-500 hover:bg-slate-200',
@@ -471,7 +476,7 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                       title="부서 안 순번 내리기"
                       aria-label={`${u.name} 순번 내리기`}
                       disabled={busy}
-                      onClick={() => void reorderUser(u, 'down')}
+                      onClick={() => void reorderUser(u, 'down', dept.id)}
                       className={cn(
                         'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border-none bg-transparent p-0 cursor-pointer disabled:opacity-40',
                         isDark ? 'text-slate-300 hover:bg-slate-700' : accent.custom ? 'text-[var(--color-brand-dark)] hover:bg-[rgba(var(--color-brand-dark-rgb),0.1)]' : 'text-slate-500 hover:bg-slate-200',
@@ -593,7 +598,7 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
   };
 
   return (
-    <div className={cn('flex flex-col gap-3', !embedded && cn('rounded-[10px] px-3.5 py-3', sectionBg))}>
+    <div className={cn('flex flex-col gap-3', embedded ? 'min-h-0 flex-1' : cn('rounded-[10px] px-3.5 py-3', sectionBg))}>
       <div>
         {!embedded && (
           <h4 className={cn('m-0 text-sm font-semibold', isDark ? 'text-slate-200' : 'text-slate-800')}>
@@ -609,7 +614,7 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
       {orgTree.length === 0 ? (
         <p className={cn('m-0 text-xs', muted)}>표시할 사용자가 없습니다.</p>
       ) : (
-        <div className={cn('max-h-[320px] overflow-auto rounded-lg border px-2 py-1.5', border, rowBg)}>
+        <div className={cn('overflow-auto rounded-lg border px-2 py-1.5', embedded ? 'min-h-48 flex-1' : 'max-h-[60dvh]', border, rowBg)}>
           {orgTree.map((company) => {
             const key = `company-${company.id}`;
             const isOpen = !collapsed.has(key);
@@ -649,7 +654,7 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
             isDark ? 'bg-red-500/90 text-white' : 'bg-red-600 text-white',
           )}
         >
-          {busy ? '삭제 중...' : `선택한 사용자 삭제`}
+          선택한 사용자 삭제
         </button>
         {selected.size > 0 && (
           <button

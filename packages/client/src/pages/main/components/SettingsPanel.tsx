@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import SettingsContent, { type SettingsPanelProps } from './SettingsContent';
 import AdminSection from './AdminSection';
+import { cn } from '../../../utils/cn';
 import ToastProvider from '../../../components/ui/ToastProvider';
 import UserAvatar from '../../../components/UserAvatar';
 import { useAccentStyles } from '../../../hooks/useAccentStyles';
@@ -101,7 +102,7 @@ function SettingsPanel(props: SettingsPanelProps) {
        <nav aria-label="설정 분류" className="flex sm:flex-col gap-1 overflow-auto p-3 sm:w-48 sm:shrink-0 border-b sm:border-b-0 sm:border-r border-slate-300/30" style={{background:dark ? '#253142' : '#f6f7f9'}}>
         {entries.map(([key,title]) => <button key={key} aria-current={selected[0]===key ? 'page' : undefined} onClick={() => setSection(key)} className="whitespace-nowrap text-left rounded-lg px-4 py-3 text-sm" style={{background:selected[0]===key ? (dark ? '#344663' : '#e8eefc') : 'transparent',color:selected[0]===key ? (dark ? '#a5c0ff' : '#315bb8') : muted,fontWeight:selected[0]===key ? 600 : 400}}>{title}</button>)}
        </nav>
-       <main className="flex-1 min-w-0 overflow-auto p-5 sm:p-8"><h3 className="m-0 text-xl font-semibold">{selected[1]}</h3><p className="mt-2 mb-7 text-sm" style={{color:muted}}>{selected[2]}</p>
+       <main className={cn('flex-1 min-h-0 min-w-0 overflow-auto p-5 sm:p-8', workspace === 'admin' && selected[0] === 'users' && 'flex flex-col')}><h3 className="m-0 text-xl font-semibold">{selected[1]}</h3><p className="mt-2 mb-7 text-sm" style={{color:muted}}>{selected[2]}</p>
         {workspace === 'admin' && props.user?.isAdmin ? <AdminSection key={selected[0]} isDark={dark} isNarrowLayout={props.isNarrowLayout} currentUserId={props.user.id} category={selected[0] as typeof admin[number][0]}/> : <SettingsContent {...props} section={selected[0]}/>}
        </main>
       </div>

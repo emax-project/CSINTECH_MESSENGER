@@ -291,7 +291,7 @@ function BrandSettingField({ isDark }: { isDark: boolean }) {
 /** 관리자 설정 창에서 선택한 분류의 도구만 연다. */
 function AdminSection({ isDark, isNarrowLayout = false, currentUserId, category = 'company' }: Props) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className={cn('flex flex-col gap-5', category === 'users' && 'min-h-0 flex-1')}>
       {category === 'company' && <BrandSettingField isDark={isDark} />}
       {category === 'integrations' && <>
       <UrlSettingField

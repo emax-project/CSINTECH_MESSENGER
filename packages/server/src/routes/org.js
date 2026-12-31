@@ -1,3 +1,4 @@
+import { orderDepartmentMembers } from '../lib/departmentMembers.js';
 import { partnerSyncConfig } from '../lib/partnerSyncJob.js';
 import { readPartnerSyncHistory } from '../lib/partnerSyncRun.js';
 import { createDepartmentOrderHandler } from '../lib/departmentOrder.js';
@@ -178,7 +179,7 @@ orgRouter.get('/tree', async (req, res) => {
     const extrasByDept = new Map();
     for (const row of extraAffiliations) {
       const list = extrasByDept.get(row.departmentId) || [];
-      list.push(row.user);
+      list.push(row);
       extrasByDept.set(row.departmentId, list);
     }
 
@@ -186,22 +187,15 @@ orgRouter.get('/tree', async (req, res) => {
       const nodes = new Map();
       departments.forEach((d) => {
         const deptCtx = { deptName: d.name, companyName: companyCtx.companyName, companyAddress: companyCtx.companyAddress };
-        const seen = new Set(d.users.map((u) => String(u.id)));
-        // 겸직(세컨더리 소속)으로 걸린 사람은 이 부서 안에서 순번을 갖지 않으므로 이름순으로만 맨 뒤에 붙인다.
-        // 직속(d.users)은 이미 쿼리에서 sortOrder순으로 왔으니 그대로 둔다.
-        const extras = (extrasByDept.get(d.id) || [])
-          .filter((u) => !seen.has(String(u.id)))
-          .sort((a, b) => a.name.localeCompare(b.name));
         nodes.set(d.id, {
           id: d.id,
           name: d.name,
           parentId: d.parentId ?? null,
           hidden: d.hidden,
-          // primary=false(겸직)는 이 부서 안에서 순번을 갖지 않는다 — 관리 화면에서 순번 버튼을 숨기는 기준.
-          users: [
-            ...d.users.map((u) => ({ ...toUserWithAvatarPath(u, deptCtx), primary: true })),
-            ...extras.map((u) => ({ ...toUserWithAvatarPath(u, deptCtx), primary: false })),
-          ],
+          users: orderDepartmentMembers(d.users, extrasByDept.get(d.id) || [])
+            .map(({ user, sortOrder, primary }) => ({
+              ...toUserWithAvatarPath(user, deptCtx), sortOrder, primary, canReorder: true,
+            })),
           children: [],
         });
       });
@@ -235,7 +229,7 @@ orgRouter.get('/tree', async (req, res) => {
         const firstDept = tree[0].departments[0];
         const deptCtx = { deptName: firstDept.name, companyName: tree[0].name, companyAddress: companies[0]?.address ?? null };
         // 부서 정렬 순서를 흐트러뜨리지 않도록 맨 뒤에 붙인다 (이 사람은 어느 부서에도 안 걸려 있던 예외 케이스).
-        firstDept.users = [...firstDept.users, { ...toUserWithAvatarPath(me, deptCtx), primary: false }];
+        firstDept.users = [...firstDept.users, { ...toUserWithAvatarPath(me, deptCtx), primary: false, canReorder: false }];
       }
     }
 
@@ -284,12 +278,10 @@ orgRouter.get('/departments/:id/users', async (req, res) => {
         where: { departmentId: dept.id },
         include: { user: { select: userSelect } },
       });
-      extras = rows.map((r) => r.user).sort((a, b) => a.name.localeCompare(b.name));
+      extras = rows;
     } catch (err) {
       console.warn('[org/departments/:id/users] affiliations unavailable:', err?.message || err);
     }
-    const seen = new Set(users.map((u) => String(u.id)));
-    const extrasOnly = extras.filter((u) => !seen.has(String(u.id)));
 
     const deptCtx = { deptName: dept.name, companyName: dept.company?.name ?? null, companyAddress: dept.company?.address ?? null };
     const toUserWithAvatarPath = (u) => {
@@ -304,11 +296,9 @@ orgRouter.get('/departments/:id/users', async (req, res) => {
       };
     };
 
-    // 직속(users)은 sortOrder순, 겸직(extrasOnly)은 이름순으로 맨 뒤에 붙인다 — GET /org/tree와 동일한 규칙.
-    return res.json([
-      ...users.map((u) => ({ ...toUserWithAvatarPath(u), primary: true })),
-      ...extrasOnly.map((u) => ({ ...toUserWithAvatarPath(u), primary: false })),
-    ]);
+    return res.json(orderDepartmentMembers(users, extras).map(({ user, sortOrder, primary }) => ({
+      ...toUserWithAvatarPath(user), sortOrder, primary, canReorder: true,
+    })));
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Failed to fetch department users' });
@@ -837,41 +827,61 @@ orgRouter.put('/job-titles', async (req, res) => {
 });
 
 /**
- * PUT /org/users/:id/order - 같은 부서(직속, departmentId) 안에서 임직원 순번을 한 칸 올리거나 내린다.
- * body: { direction: 'up' | 'down' }
- * 겸직(UserAffiliation)으로만 걸린 사람은 이 순서에 들어가지 않는다(항상 이름순으로 맨 뒤에 표시).
+ * PUT /org/users/:id/order - 표시된 부서에서 직속·겸직 사용자의 순번을 변경한다.
+ * departmentId를 보내지 않는 기존 앱은 직속 부서를 대상으로 한다.
  */
 orgRouter.put('/users/:id/order', async (req, res) => {
   try {
     if (!(await assertAdmin(req, res))) return;
 
-    const direction = req.body?.direction;
+    const { direction, departmentId: requestedDepartment } = req.body || {};
     if (direction !== 'up' && direction !== 'down') {
       return res.status(400).json({ error: "direction must be 'up' or 'down'" });
+    }
+    if (requestedDepartment !== undefined && (typeof requestedDepartment !== 'string' || !requestedDepartment)) {
+      return res.status(400).json({ error: 'INVALID_DEPARTMENT' });
     }
 
     const target = await prisma.user.findUnique({ where: { id: req.params.id } });
     if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
-    if (!target.departmentId) return res.status(400).json({ error: 'USER_HAS_NO_DEPARTMENT' });
 
-    const siblings = await prisma.user.findMany({
-      where: { departmentId: target.departmentId },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    const departmentId = requestedDepartment ?? target.departmentId;
+    if (!departmentId) return res.status(400).json({ error: 'USER_HAS_NO_DEPARTMENT' });
+
+    const result = await prisma.$transaction(async (tx) => {
+      // Serialize edits to the same department before reading its current order.
+      await tx.$queryRaw`SELECT "id" FROM "Department" WHERE "id" = ${departmentId} FOR UPDATE`;
+      const userSelect = { id: true, name: true, sortOrder: true };
+      const directUsers = await tx.user.findMany({ where: { departmentId }, select: userSelect });
+      const affiliations = await tx.userAffiliation.findMany({
+        where: { departmentId },
+        include: { user: { select: userSelect } },
+      });
+      const members = orderDepartmentMembers(directUsers, affiliations);
+      const index = members.findIndex(({ user }) => user.id === target.id);
+      if (index === -1) return null;
+
+      const neighbor = direction === 'up' ? index - 1 : index + 1;
+      if (neighbor < 0 || neighbor >= members.length) return { moved: false, reason: 'ALREADY_AT_EDGE' };
+
+      [members[index], members[neighbor]] = [members[neighbor], members[index]];
+      for (const [position, member] of members.entries()) {
+        const sortOrder = position + 1;
+        if (member.sortOrder === sortOrder) continue;
+        if (member.primary) {
+          await tx.user.update({ where: { id: member.user.id }, data: { sortOrder } });
+        } else {
+          await tx.userAffiliation.update({
+            where: { userId_departmentId: { userId: member.user.id, departmentId } },
+            data: { sortOrder },
+          });
+        }
+      }
+      return { moved: true };
     });
-    const index = siblings.findIndex((u) => u.id === target.id);
-    const swapWith = direction === 'up' ? index - 1 : index + 1;
-    if (swapWith < 0 || swapWith >= siblings.length) {
-      return res.json({ moved: false, reason: 'ALREADY_AT_EDGE' });
-    }
 
-    const reordered = [...siblings];
-    [reordered[index], reordered[swapWith]] = [reordered[swapWith], reordered[index]];
-    await prisma.$transaction(
-      reordered.map((u, i) =>
-        prisma.user.update({ where: { id: u.id }, data: { sortOrder: i + 1 } }),
-      ),
-    );
-    return res.json({ moved: true });
+    if (!result) return res.status(400).json({ error: 'USER_NOT_IN_DEPARTMENT' });
+    return res.json(result);
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Failed to reorder user' });

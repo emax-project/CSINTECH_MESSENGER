@@ -1,0 +1,1 @@
+ALTER TABLE "UserAffiliation" ADD COLUMN IF NOT EXISTS "sortOrder" INTEGER;
