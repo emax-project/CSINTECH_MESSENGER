@@ -1,4 +1,5 @@
 import { orderDepartmentMembers } from '../lib/departmentMembers.js';
+import { visibleDirectoryUser } from '../lib/userDirectory.js';
 import { partnerSyncConfig } from '../lib/partnerSyncJob.js';
 import { readPartnerSyncHistory } from '../lib/partnerSyncRun.js';
 import { createDepartmentOrderHandler } from '../lib/departmentOrder.js';
@@ -58,6 +59,7 @@ orgRouter.get('/tree', async (req, res) => {
       includeHidden = isAdminUser(me);
     }
 
+    const userVisibility = includeHidden ? {} : visibleDirectoryUser;
     const shallow = req.query.shallow === '1' || req.query.shallow === 'true';
     if (shallow) {
       const companies = await prisma.company.findMany({
@@ -72,8 +74,8 @@ orgRouter.get('/tree', async (req, res) => {
       // 두 경로로 모두 걸려 있는 경우도 있어(부서 데이터 중복) 사용자 id 기준으로 중복 제거해서 센다.
       // id만 필요하므로 department.users 전체를 include하는 것보다 훨씬 가볍다.
       const [directUsers, affiliationRows] = await Promise.all([
-        prisma.user.findMany({ where: { departmentId: { not: null } }, select: { id: true, departmentId: true } }),
-        prisma.userAffiliation.findMany({ select: { userId: true, departmentId: true } }).catch((err) => {
+        prisma.user.findMany({ where: { departmentId: { not: null }, ...userVisibility }, select: { id: true, departmentId: true } }),
+        prisma.userAffiliation.findMany({ where: { user: userVisibility }, select: { userId: true, departmentId: true } }).catch((err) => {
           console.warn('[org/tree shallow] affiliation counts unavailable:', err?.message || err);
           return [];
         }),
@@ -144,6 +146,7 @@ orgRouter.get('/tree', async (req, res) => {
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
           include: {
             users: {
+              where: userVisibility,
               orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
               select: { id: true, name: true, email: true, phone: true, extension: true, deskPhone: true, jobTitle: true, statusMessage: true, statusNote: true, avatarUrl: true, updatedAt: true, sortOrder: true },
             },
@@ -167,6 +170,7 @@ orgRouter.get('/tree', async (req, res) => {
     let extraAffiliations = [];
     try {
       extraAffiliations = await prisma.userAffiliation.findMany({
+        where: { user: userVisibility },
         include: {
           user: {
             select: { id: true, name: true, email: true, phone: true, extension: true, deskPhone: true, jobTitle: true, statusMessage: true, statusNote: true, avatarUrl: true, updatedAt: true },
@@ -221,8 +225,8 @@ orgRouter.get('/tree', async (req, res) => {
     const walk = (depts, fn) => depts.forEach((d) => { fn(d); walk(d.children, fn); });
     tree.forEach((c) => walk(c.departments, (d) => d.users.forEach((u) => allUserIds.add(String(u.id)))));
     if (!allUserIds.has(myId)) {
-      const me = await prisma.user.findUnique({
-        where: { id: myId },
+      const me = await prisma.user.findFirst({
+        where: { id: myId, ...userVisibility },
         select: { id: true, name: true, email: true, phone: true, extension: true, deskPhone: true, jobTitle: true, statusMessage: true, statusNote: true, avatarUrl: true, updatedAt: true },
       });
       if (me && tree.length > 0 && (tree[0]?.departments?.length ?? 0) > 0) {
@@ -267,7 +271,7 @@ orgRouter.get('/departments/:id/users', async (req, res) => {
 
     const userSelect = { id: true, name: true, email: true, phone: true, extension: true, deskPhone: true, jobTitle: true, statusMessage: true, statusNote: true, avatarUrl: true, updatedAt: true, sortOrder: true };
     const users = await prisma.user.findMany({
-      where: { departmentId: dept.id },
+      where: { departmentId: dept.id, ...visibleDirectoryUser },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       select: userSelect,
     });
@@ -275,7 +279,7 @@ orgRouter.get('/departments/:id/users', async (req, res) => {
     let extras = [];
     try {
       const rows = await prisma.userAffiliation.findMany({
-        where: { departmentId: dept.id },
+        where: { departmentId: dept.id, user: visibleDirectoryUser },
         include: { user: { select: userSelect } },
       });
       extras = rows;

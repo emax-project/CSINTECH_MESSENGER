@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { authMiddleware } from '../auth.js';
+import { visibleDirectoryUser } from '../lib/userDirectory.js';
 
 export const orgGroupsRouter = Router();
 
@@ -15,6 +16,13 @@ const memberSelect = {
   statusMessage: true,
   avatarUrl: true,
   updatedAt: true,
+};
+
+/** @type {import('@prisma/client').Prisma.OrgGroup$membersArgs} */
+const visibleMembers = {
+  where: { member: visibleDirectoryUser },
+  orderBy: { createdAt: 'asc' },
+  include: { member: { select: memberSelect } },
 };
 
 function toMember(u) {
@@ -47,10 +55,7 @@ orgGroupsRouter.get('/', async (req, res) => {
       where: { userId: req.userId },
       orderBy: { createdAt: 'asc' },
       include: {
-        members: {
-          orderBy: { createdAt: 'asc' },
-          include: { member: { select: memberSelect } },
-        },
+        members: visibleMembers,
       },
     });
     return res.json(rows.map(toGroup));
@@ -68,9 +73,7 @@ orgGroupsRouter.post('/', async (req, res) => {
     const row = await prisma.orgGroup.create({
       data: { userId: req.userId, name: name.slice(0, 50) },
       include: {
-        members: {
-          include: { member: { select: memberSelect } },
-        },
+        members: visibleMembers,
       },
     });
     return res.status(201).json(toGroup(row));
@@ -93,10 +96,7 @@ orgGroupsRouter.put('/:id', async (req, res) => {
       where: { id: group.id },
       data: { name: name.slice(0, 50) },
       include: {
-        members: {
-          orderBy: { createdAt: 'asc' },
-          include: { member: { select: memberSelect } },
-        },
+        members: visibleMembers,
       },
     });
     return res.json(toGroup(row));
@@ -135,8 +135,8 @@ orgGroupsRouter.post('/:id/members', async (req, res) => {
     });
     if (!group) return res.status(404).json({ error: 'Group not found' });
 
-    const user = await prisma.user.findUnique({
-      where: { id: memberUserId },
+    const user = await prisma.user.findFirst({
+      where: { id: memberUserId, ...visibleDirectoryUser },
       select: { id: true },
     });
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -152,10 +152,7 @@ orgGroupsRouter.post('/:id/members', async (req, res) => {
     const row = await prisma.orgGroup.findUnique({
       where: { id: group.id },
       include: {
-        members: {
-          orderBy: { createdAt: 'asc' },
-          include: { member: { select: memberSelect } },
-        },
+        members: visibleMembers,
       },
     });
     return res.status(201).json(toGroup(row));
@@ -180,10 +177,7 @@ orgGroupsRouter.delete('/:id/members/:userId', async (req, res) => {
     const row = await prisma.orgGroup.findUnique({
       where: { id: group.id },
       include: {
-        members: {
-          orderBy: { createdAt: 'asc' },
-          include: { member: { select: memberSelect } },
-        },
+        members: visibleMembers,
       },
     });
     return res.json(toGroup(row));

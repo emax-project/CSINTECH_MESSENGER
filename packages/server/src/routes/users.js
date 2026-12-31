@@ -10,6 +10,7 @@ import { avatarUpload, UPLOAD_DIR } from '../upload.js';
 import { isLdapEnabled, isLocalExceptionEmail, loginIdentifierToUid, resetLdapPassword } from '../lib/ldap.js';
 import { validatePassword } from '../lib/passwordPolicy.js';
 import { clearLock, isLocked } from '../lib/loginAttempts.js';
+import { visibleDirectoryUser } from '../lib/userDirectory.js';
 
 export const usersRouter = Router();
 
@@ -195,7 +196,8 @@ usersRouter.get('/', async (req, res) => {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const limit = Math.min(Number(req.query.limit) || 200, 500);
-    const where = { id: { not: req.userId } };
+    /** @type {import('@prisma/client').Prisma.UserWhereInput} */
+    const where = { id: { not: req.userId }, ...visibleDirectoryUser };
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
